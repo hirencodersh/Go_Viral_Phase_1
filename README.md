@@ -137,8 +137,11 @@ Cross-site deployments need an explicit CSRF-token strategy.
 ## Deploy the full stack to Vercel
 
 The root `vercel.json` builds the frontend and serves the Express API from a
-Vercel Function. In Vercel, set the project root to the repository root and
-configure these Production environment variables: `NODE_ENV=production`,
+Vercel Function. The root npm workspaces and lockfile let Vercel install both
+applications with one `npm ci --include=dev` command, then build with
+`npm run build`. In Vercel, set the project root to the repository root and do
+not override those commands with per-folder install commands. Configure these
+Production environment variables: `NODE_ENV=production`,
 `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (the production Vercel origin), and
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
 Keep secrets in Vercel's backend environment only; do not prefix them with
