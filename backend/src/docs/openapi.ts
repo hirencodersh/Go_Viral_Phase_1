@@ -17,6 +17,7 @@ export const openApiDocument = {
     { name: "Authentication", description: "Account and session endpoints" },
     { name: "Profiles", description: "User profile and account role management" },
     { name: "Posts", description: "Create photo and video posts and view the feed" },
+    { name: "Uploads", description: "Signed direct media uploads" },
   ],
   paths: {
     "/": {
@@ -320,6 +321,42 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/uploads/signature": {
+      post: {
+        tags: ["Uploads"],
+        summary: "Create a signed Cloudinary upload",
+        description:
+          "Returns a short-lived signed upload configuration for the authenticated user's media folder. Upload the media directly to Cloudinary, then submit its secure URL and public ID to the relevant API endpoint.",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["purpose"],
+                properties: {
+                  purpose: {
+                    type: "string",
+                    enum: ["post-image", "post-video", "profile-photo"],
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Signed upload configuration",
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          "400": { $ref: "#/components/responses/ValidationError" },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "403": { $ref: "#/components/responses/AgeRestrictionError" },
+          "503": { $ref: "#/components/responses/ServiceUnavailableError" },
+        },
+      },
+    },
     "/api/users/profile/photo": {
       post: {
         tags: ["Profiles"],
@@ -328,11 +365,14 @@ export const openApiDocument = {
         requestBody: {
           required: true,
           content: {
-            "multipart/form-data": {
+            "application/json": {
               schema: {
                 type: "object",
-                required: ["profilePhoto"],
-                properties: { profilePhoto: { type: "string", format: "binary" } },
+                required: ["mediaUrl", "mediaPublicId"],
+                properties: {
+                  mediaUrl: { type: "string", format: "uri" },
+                  mediaPublicId: { type: "string" },
+                },
               },
             },
           },
@@ -345,7 +385,6 @@ export const openApiDocument = {
           "400": { $ref: "#/components/responses/ValidationError" },
           "401": { $ref: "#/components/responses/UnauthorizedError" },
           "403": { $ref: "#/components/responses/AgeRestrictionError" },
-          "413": { $ref: "#/components/responses/PayloadTooLarge" },
         },
       },
     },
@@ -371,17 +410,24 @@ export const openApiDocument = {
         tags: ["Posts"],
         summary: "Publish a photo or video post",
         description:
-          "Fans and creators can publish a JPG, PNG, WebP, MP4, WebM, or MOV file up to 50 MB with a title and optional caption.",
+          "Fans and creators can publish verified Cloudinary JPG, PNG, WebP, MP4, WebM, or MOV uploads up to 50 MB with a title and optional caption.",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }],
         requestBody: {
           required: true,
           content: {
-            "multipart/form-data": {
+            "application/json": {
               schema: {
                 type: "object",
-                required: ["media", "title"],
+                required: [
+                  "mediaUrl",
+                  "mediaPublicId",
+                  "mediaType",
+                  "title",
+                ],
                 properties: {
-                  media: { type: "string", format: "binary" },
+                  mediaUrl: { type: "string", format: "uri" },
+                  mediaPublicId: { type: "string" },
+                  mediaType: { type: "string", enum: ["image", "video"] },
                   title: { type: "string", minLength: 1, maxLength: 120 },
                   caption: { type: "string", maxLength: 1000 },
                 },
@@ -400,7 +446,6 @@ export const openApiDocument = {
           },
           "400": { $ref: "#/components/responses/ValidationError" },
           "401": { $ref: "#/components/responses/UnauthorizedError" },
-          "413": { $ref: "#/components/responses/PayloadTooLarge" },
         },
       },
     },

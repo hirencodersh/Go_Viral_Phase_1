@@ -2,6 +2,10 @@ import jwt from "jsonwebtoken";
 import request from "supertest";
 import app from "../src/app";
 import { profileService } from "../src/services/profile.service";
+import {
+  createUploadSignature,
+  verifyUploadedAsset,
+} from "../src/services/cloudinary.service";
 
 jest.mock("../src/services/profile.service", () => ({
   profileService: {
@@ -12,8 +16,20 @@ jest.mock("../src/services/profile.service", () => ({
   },
 }));
 
+jest.mock("../src/services/cloudinary.service", () => ({
+  createUploadSignature: jest.fn(),
+  verifyUploadedAsset: jest.fn(),
+}));
+
 const service = jest.mocked(profileService);
+const cloudinaryService = jest.mocked({
+  createUploadSignature,
+  verifyUploadedAsset,
+});
 const secret = "test-secret-with-more-than-thirty-two-characters";
+const mediaUrl =
+  "https://res.cloudinary.com/test-cloud/image/upload/profile/photo.png";
+const mediaPublicId = "709c6a9c-9a65-4de5-9a45-19eac9d95df1";
 const today = new Date();
 const underageDob = `${today.getUTCFullYear() - 17}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-${String(today.getUTCDate()).padStart(2, "0")}`;
 const profile = {
@@ -30,6 +46,7 @@ describe("User profile and role API", () => {
     process.env.NODE_ENV = "test";
     process.env.JWT_SECRET = secret;
     jest.clearAllMocks();
+    cloudinaryService.verifyUploadedAsset.mockResolvedValue(mediaUrl);
   });
 
   const cookie = () =>
@@ -78,6 +95,56 @@ describe("User profile and role API", () => {
       .send({ roles: ["fan", "creator"] });
     expect(response.status).toBe(200);
     expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["fan", "creator"]);
+  });
+
+  it("creates an authenticated upload signature for the requested purpose", async () => {
+    cloudinaryService.createUploadSignature.mockReturnValue({
+      cloudName: "test-cloud",
+      apiKey: "test-key",
+      timestamp: 1,
+      signature: "signed-value",
+      folder: `social-media-platform/${profile._id}/posts`,
+      publicId: mediaPublicId,
+      allowedFormats: ["jpg", "png", "webp"],
+      maxBytes: 50 * 1024 * 1024,
+      resourceType: "image",
+    });
+
+    const response = await request(app)
+      .post("/api/uploads/signature")
+      .set("Cookie", cookie())
+      .send({ purpose: "post-image" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      cloudName: "test-cloud",
+      publicId: mediaPublicId,
+      resourceType: "image",
+    });
+    expect(cloudinaryService.createUploadSignature).toHaveBeenCalledWith(
+      profile._id,
+      "post-image"
+    );
+  });
+
+  it("validates Cloudinary profile photos before saving their URL", async () => {
+    const updated = { ...profile, profilePhoto: mediaUrl };
+    service.updatePhoto.mockResolvedValue(updated);
+
+    const response = await request(app)
+      .post("/api/users/profile/photo")
+      .set("Cookie", cookie())
+      .send({ mediaUrl, mediaPublicId });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.profilePhoto).toBe(mediaUrl);
+    expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
+      profile._id,
+      "profile-photo",
+      mediaPublicId,
+      mediaUrl
+    );
+    expect(service.updatePhoto).toHaveBeenCalledWith(profile._id, mediaUrl);
   });
 
   it("rejects empty roles", async () => {

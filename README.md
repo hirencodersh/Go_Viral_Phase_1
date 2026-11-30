@@ -105,9 +105,8 @@ npm run build
 The root `render.yaml` deploys the frontend and API as one service so the
 cookie-based login stays on one site. It uses Render's free web-service plan
 and can connect to a free MongoDB Atlas cluster. Account and post metadata
-persist in Atlas, but uploaded files use Render's temporary filesystem and may
-disappear after a restart or redeploy. Use Cloudinary or paid persistent
-storage if uploaded media must be retained.
+persist in Atlas, and uploaded media is stored in Cloudinary. Configure the
+Cloudinary variables when creating the Render service.
 
 1. Rotate the MongoDB Atlas database user's password because the old URI was
    exposed. Create a least-privilege database user for this app.
@@ -134,3 +133,19 @@ For production, provide `NODE_ENV=production`, `MONGO_URI`, a generated
 `JWT_SECRET` of at least 32 characters, and the exact `CLIENT_URL`. Keep the
 frontend/API on the same site for the default `SameSite=Lax` cookie policy.
 Cross-site deployments need an explicit CSRF-token strategy.
+
+## Deploy the full stack to Vercel
+
+The root `vercel.json` builds the frontend and serves the Express API from a
+Vercel Function. In Vercel, set the project root to the repository root and
+configure these Production environment variables: `NODE_ENV=production`,
+`MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (the production Vercel origin), and
+`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
+Keep secrets in Vercel's backend environment only; do not prefix them with
+`VITE_`. Set the Atlas network access rules to allow Vercel connections.
+
+The frontend uses same-origin `/api` requests, and new photos/videos upload
+directly to Cloudinary so media does not pass through Vercel's function request
+limit or temporary filesystem. Existing files stored on another host must be
+migrated to Cloudinary separately. Set the same required backend variables for
+Preview deployments if they should be usable.

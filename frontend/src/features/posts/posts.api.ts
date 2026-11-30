@@ -1,4 +1,5 @@
 import { apiClient } from "../../services/apiClient";
+import { uploadMediaToCloudinary } from "../../services/cloudinaryUpload";
 
 export interface PostAuthor {
   id: string;
@@ -54,21 +55,20 @@ export const postsApi = {
     input: { media: File; title: string; caption: string },
     onProgress?: (progress: number) => void
   ): Promise<Post> {
-    const formData = new FormData();
-    formData.append("media", input.media);
-    formData.append("title", input.title);
-    formData.append("caption", input.caption);
+    const mediaType = input.media.type.startsWith("image/") ? "image" : "video";
+    const uploaded = await uploadMediaToCloudinary(
+      input.media,
+      mediaType === "image" ? "post-image" : "post-video",
+      onProgress
+    );
 
     const response = await apiClient.post<ApiEnvelope<Post>>(
       "/posts",
-      formData,
       {
-        headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: (event) => {
-          if (event.total) {
-            onProgress?.(Math.round((event.loaded / event.total) * 100));
-          }
-        },
+        ...uploaded,
+        mediaType,
+        title: input.title,
+        caption: input.caption,
       }
     );
     return response.data.data;

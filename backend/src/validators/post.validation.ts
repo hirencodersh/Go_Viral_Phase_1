@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { uploadedAssetSchema } from "./media.validation";
 
-export const createPostSchema = z.object({
+export const createPostSchema = uploadedAssetSchema.extend({
   title: z.string().trim().min(1, "Title is required").max(120),
   caption: z.string().trim().max(1000).default(""),
+  mediaType: z.enum(["image", "video"]),
 });
 
 export const explorePostsQuerySchema = z.object({

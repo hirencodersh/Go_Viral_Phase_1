@@ -45,8 +45,9 @@ field-level `errors`.
 
 Post uploads accept JPG, PNG, WebP, MP4, WebM, and MOV files up to 50 MB.
 Post metadata and author references are stored in MongoDB; uploaded media is
-stored in the configured `UPLOAD_DIR` (the local `uploads/` directory by
-default).
+stored in Cloudinary. Configure all three `CLOUDINARY_*` variables to enable
+uploads. Existing files in the local `uploads/` directory remain available
+only where that directory is still present.
 
 MongoDB keeps account credentials in `users`, public profile details in
 `profiles` (one profile per user), and media post metadata in `posts`.
@@ -146,11 +147,10 @@ For the recommended single-origin Render deployment, use the root
 [`render.yaml`](../render.yaml) Blueprint. It builds the frontend and backend
 and serves the frontend from the API service, preserving the cookie-based
 login. The Blueprint uses Render's free plan; account and post metadata live in
-MongoDB Atlas, while uploaded files are temporary and can disappear after
-restarts or redeploys. Rotate any exposed Atlas password, set the new URI as
-the Render `MONGO_URI` secret, and keep the exact public app URL in both
-`CLIENT_URL` and `PUBLIC_API_URL`. See the root README for deployment and Atlas
-network-access steps.
+MongoDB Atlas and uploaded media lives in Cloudinary. Rotate any exposed Atlas
+password, set the new URI as the Render `MONGO_URI` secret, and keep the exact
+public app URL in both `CLIENT_URL` and `PUBLIC_API_URL`. See the root README
+for deployment and Atlas network-access steps.
 
 For production, configure environment variables in the backend hosting
 provider (do not commit a production `.env` file):
@@ -165,14 +165,23 @@ provider (do not commit a production `.env` file):
 | `SMTP_USER`, `SMTP_PASS` | Credentials for that provider; use a Gmail App Password for Gmail |
 | `RESEND_API_KEY` | Optional Resend API key; when set, use `SMTP_FROM` on a Resend-verified domain |
 | `SMTP_FROM` | Optional sender address approved by the provider |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name used for signed media uploads |
+| `CLOUDINARY_API_KEY` | Cloudinary API key; keep private to the backend |
+| `CLOUDINARY_API_SECRET` | Cloudinary API secret; never expose to frontend variables |
 
-In Vercel, set `VITE_API_BASE_URL` to the backend API origin plus `/api`, for
-example `https://your-backend.example.com/api`, for the Production environment.
-Vite embeds this value at build time, so redeploy after changing it. Set the
-backend's `CLIENT_URL` to the exact Vercel frontend origin; this controls both
-CORS and password-reset links. Preview deployments need their own matching
-`CLIENT_URL` and Vercel environment configuration if they are used for testing.
-Never put SMTP credentials in Vercel frontend variables.
+For a full-stack Vercel deployment, set the Vercel project root to the
+repository root. The root `vercel.json` builds the Vite app and deploys
+`api/[...path].ts` as the Express API function. Keep `VITE_API_BASE_URL` unset
+or set it to `/api`; this keeps session cookies same-origin. Set `NODE_ENV` to
+`production`, plus `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, and the three
+Cloudinary variables in Vercel's backend environment. `CLIENT_URL` must be the
+production Vercel origin. Never expose backend secrets as `VITE_` variables.
+
+The frontend uploads media directly to Cloudinary using short-lived signed
+parameters from the authenticated API. Existing files in a prior host's local
+`uploads/` directory are not copied automatically and must be migrated if they
+need to remain available. Password-reset links use `CLIENT_URL`; preview
+deployments need a matching value if password-reset flows are tested there.
 
 The API looks up the normalized registered email, sends to the email address
 stored on that account, and returns a generic response for unregistered

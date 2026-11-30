@@ -1,9 +1,11 @@
-import fs from "fs";
-import path from "path";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import app from "../src/app";
 import { postService } from "../src/services/post.service";
+import {
+  createUploadSignature,
+  verifyUploadedAsset,
+} from "../src/services/cloudinary.service";
 
 jest.mock("../src/services/post.service", () => ({
   postService: {
@@ -13,11 +15,21 @@ jest.mock("../src/services/post.service", () => ({
   },
 }));
 
+jest.mock("../src/services/cloudinary.service", () => ({
+  createUploadSignature: jest.fn(),
+  verifyUploadedAsset: jest.fn(),
+}));
+
 const service = jest.mocked(postService);
+const cloudinaryService = jest.mocked({
+  createUploadSignature,
+  verifyUploadedAsset,
+});
 const secret = "test-secret-with-more-than-thirty-two-characters";
 const authorId = "507f1f77bcf86cd799439011";
-const uploadDirectory = path.resolve(process.env.UPLOAD_DIR || "uploads");
-const createdFiles: string[] = [];
+const mediaUrl =
+  "https://res.cloudinary.com/test-cloud/image/upload/posts/sunny.png";
+const mediaPublicId = "8f931828-1a03-4bc8-92d2-bf814bc67324";
 
 const makePost = (
   input: Parameters<typeof postService.createPost>[0]
@@ -52,34 +64,26 @@ describe("Posts API", () => {
     service.createPost.mockReset();
     service.getFeed.mockReset();
     service.getExploreFeed.mockReset();
-    service.createPost.mockImplementation(async (input) => {
-      createdFiles.push(
-        path.resolve(uploadDirectory, path.basename(input.mediaUrl))
-      );
-      return makePost(input);
-    });
+    service.createPost.mockImplementation(async (input) => makePost(input));
+    cloudinaryService.createUploadSignature.mockReset();
+    cloudinaryService.verifyUploadedAsset.mockReset();
+    cloudinaryService.verifyUploadedAsset.mockImplementation(
+      async (_userId, _purpose, _publicId, secureUrl) => secureUrl
+    );
   });
 
-  afterEach(() => {
-    for (const filePath of createdFiles.splice(0)) {
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    }
-  });
-
-  it("requires authentication for the feeds and upload endpoint", async () => {
+  it("requires authentication for the feeds and media endpoints", async () => {
     const feed = await request(app).get("/api/posts");
     const explore = await request(app).get("/api/posts/explore");
-    const upload = await request(app)
-      .post("/api/posts")
-      .field("title", "An image")
-      .attach("media", Buffer.from("image"), {
-        filename: "image.png",
-        contentType: "image/png",
-      });
+    const upload = await request(app).post("/api/posts").send({});
+    const signature = await request(app)
+      .post("/api/uploads/signature")
+      .send({ purpose: "post-image" });
 
     expect(feed.status).toBe(401);
     expect(explore.status).toBe(401);
     expect(upload.status).toBe(401);
+    expect(signature.status).toBe(401);
     expect(service.createPost).not.toHaveBeenCalled();
   });
 
@@ -89,7 +93,7 @@ describe("Posts API", () => {
       posts: [
         makePost({
           authorId,
-          mediaUrl: "/uploads/community.png",
+          mediaUrl,
           mediaType: "image",
           title: "Community post",
           caption: "Hello",
@@ -107,9 +111,7 @@ describe("Posts API", () => {
       posts: [{ title: "Community post", mediaType: "image" }],
       nextCursor: cursor,
     });
-    expect(response.body.data.posts[0].mediaUrl).toContain(
-      "/uploads/community.png"
-    );
+    expect(response.body.data.posts[0].mediaUrl).toBe(mediaUrl);
     expect(service.getExploreFeed).toHaveBeenCalledWith(7, cursor);
   });
 
@@ -126,11 +128,12 @@ describe("Posts API", () => {
     const response = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
-      .field("title", "A sunny day")
-      .field("caption", "A walk in the park")
-      .attach("media", Buffer.from("image content"), {
-        filename: "sunny.png",
-        contentType: "image/png",
+      .send({
+        title: "A sunny day",
+        caption: "A walk in the park",
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
       });
 
     expect(response.status).toBe(201);
@@ -144,13 +147,20 @@ describe("Posts API", () => {
         author: { username: "taylor.sample" },
       },
     });
-    expect(response.body.data.mediaUrl).toContain("/uploads/");
+    expect(response.body.data.mediaUrl).toBe(mediaUrl);
+    expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
+      authorId,
+      "post-image",
+      mediaPublicId,
+      mediaUrl
+    );
     expect(service.createPost).toHaveBeenCalledWith(
       expect.objectContaining({
         authorId,
         title: "A sunny day",
         caption: "A walk in the park",
         mediaType: "image",
+        mediaUrl,
       })
     );
   });
@@ -158,15 +168,12 @@ describe("Posts API", () => {
   it("creates a video post and returns persisted posts in the feed", async () => {
     const createdPost = makePost({
       authorId,
-      mediaUrl: "/uploads/test-video.mp4",
+      mediaUrl,
       mediaType: "video",
       title: "A short clip",
       caption: "",
     });
     service.createPost.mockImplementation(async (input) => {
-      createdFiles.push(
-        path.resolve(uploadDirectory, path.basename(input.mediaUrl))
-      );
       return { ...createdPost, mediaUrl: input.mediaUrl };
     });
     service.getFeed.mockResolvedValue([createdPost]);
@@ -174,10 +181,11 @@ describe("Posts API", () => {
     const upload = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
-      .field("title", "A short clip")
-      .attach("media", Buffer.from("video content"), {
-        filename: "clip.mp4",
-        contentType: "video/mp4",
+      .send({
+        title: "A short clip",
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "video",
       });
     const feed = await request(app)
       .get("/api/posts")
@@ -194,27 +202,29 @@ describe("Posts API", () => {
     expect(service.getFeed).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects unsupported media and missing titles", async () => {
+  it("rejects unsupported media types and missing titles", async () => {
     const unsupported = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
-      .field("title", "Not an image")
-      .attach("media", Buffer.from("text"), {
-        filename: "notes.txt",
-        contentType: "text/plain",
+      .send({
+        title: "Not an image",
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "document",
       });
     const missingTitle = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
-      .attach("media", Buffer.from("image content"), {
-        filename: "image.png",
-        contentType: "image/png",
+      .send({
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
       });
 
     expect(unsupported.status).toBe(400);
-    expect(unsupported.body.message).toMatch(/JPG, PNG, or WebP/);
     expect(missingTitle.status).toBe(400);
     expect(missingTitle.body.message).toBe("Validation failed");
     expect(service.createPost).not.toHaveBeenCalled();
+    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
   });
 });

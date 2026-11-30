@@ -1,9 +1,9 @@
 import type { RequestHandler } from "express";
-import path from "path";
-import fs from "fs";
 import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
 import { profileService } from "../services/profile.service";
+import { verifyUploadedAsset } from "../services/cloudinary.service";
+import { uploadedAssetSchema } from "../validators/media.validation";
 
 const profilePhotoUrl = (storageKey: string, req: Parameters<RequestHandler>[0]) => {
   if (!storageKey) return "";
@@ -49,15 +49,19 @@ export const updateRoles = asyncHandler(async (req, res) => {
 
 export const uploadProfilePhoto = asyncHandler(async (req, res) => {
   if (!req.auth) throw new AppError(401, "Authentication required");
-  if (!req.file) throw new AppError(400, "A profile photo file is required");
+  const parsed = uploadedAssetSchema.safeParse(req.body);
+  if (!parsed.success) throw parsed.error;
 
-  const storageKey = `/uploads/${path.basename(req.file.filename)}`;
-  const current = await profileService.getProfile(req.auth.userId);
-  if (current.profilePhoto && current.profilePhoto.startsWith("/uploads/")) {
-    const oldPath = path.resolve(process.env.UPLOAD_DIR || "uploads", path.basename(current.profilePhoto));
-    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-  }
-  const profile = await profileService.updatePhoto(req.auth.userId, storageKey);
+  const profilePhoto = await verifyUploadedAsset(
+    req.auth.userId,
+    "profile-photo",
+    parsed.data.mediaPublicId,
+    parsed.data.mediaUrl
+  );
+  const profile = await profileService.updatePhoto(
+    req.auth.userId,
+    profilePhoto
+  );
   res.status(200).json({
     success: true,
     message: "Profile photo uploaded successfully",

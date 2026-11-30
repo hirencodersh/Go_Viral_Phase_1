@@ -30,6 +30,7 @@ describe("Health API", () => {
         "/api/users/profile",
         "/api/users/roles",
         "/api/users/profile/photo",
+        "/api/uploads/signature",
         "/api/posts",
         "/api/posts/explore",
       ])
@@ -56,9 +57,11 @@ describe("Health API", () => {
     expect(
       response.body.paths["/api/auth/reset-password"].post.responses["500"]
     ).toBeDefined();
-    expect(response.body.paths["/api/posts"].post.requestBody.content[
-      "multipart/form-data"
-    ].schema.required).toEqual(["media", "title"]);
+    expect(
+      response.body.paths["/api/posts"].post.requestBody.content[
+        "application/json"
+      ].schema.required
+    ).toEqual(["mediaUrl", "mediaPublicId", "mediaType", "title"]);
     expect(response.body.components.schemas.Post.properties.mediaType.enum).toEqual(
       ["image", "video"]
     );

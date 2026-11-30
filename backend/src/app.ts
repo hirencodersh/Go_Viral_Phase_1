@@ -59,7 +59,7 @@ app.get("/api-docs.json", (_req, res) => {
 
 app.use("/api", apiRoutes);
 
-if (process.env.NODE_ENV === "production") {
+if (process.env.NODE_ENV === "production" && process.env.VERCEL !== "1") {
   const frontendDistPath = path.resolve(__dirname, "../../frontend/dist");
   app.use(express.static(frontendDistPath));
   app.get("*", (req, res, next) => {

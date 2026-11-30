@@ -1,4 +1,5 @@
 import { apiClient } from "../../../services/apiClient";
+import { uploadMediaToCloudinary } from "../../../services/cloudinaryUpload";
 import type { UserProfile } from "../types/profile";
 
 interface ApiEnvelope<T> {
@@ -21,11 +22,11 @@ export const profileService = {
     return response.data.data;
   },
   async uploadPhoto(file: File): Promise<UserProfile> {
-    const form = new FormData();
-    form.append("profilePhoto", file);
-    const response = await apiClient.post<ApiEnvelope<UserProfile>>("/users/profile/photo", form, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    const uploaded = await uploadMediaToCloudinary(file, "profile-photo");
+    const response = await apiClient.post<ApiEnvelope<UserProfile>>(
+      "/users/profile/photo",
+      uploaded
+    );
     return response.data.data;
   },
 };
