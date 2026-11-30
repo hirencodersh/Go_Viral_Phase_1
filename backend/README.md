@@ -57,7 +57,8 @@ before the legacy fields are removed.
 Password reset supports SMTP providers. Configure `SMTP_HOST`, `SMTP_PORT`,
 `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and optionally `SMTP_FROM` in
 `.env.development` (or your backend deployment environment). For Gmail, use a Google
-App Password, not your normal account password. Port `587` uses STARTTLS and
+16-character Google App Password, not your normal account password (remove
+spaces if you paste Google's grouped display). Port `587` uses STARTTLS and
 port `465` uses secure TLS. `SMTP_PASSWORD` is still accepted as a legacy alias
 for `SMTP_PASS`; when `SMTP_FROM` is blank, `SMTP_USER` is used as the sender.
 SMTP settings are validated when email is used so missing mail configuration
@@ -81,15 +82,17 @@ app-password method allowed by the provider. Keep credentials private and
 never commit them.
 
 Yopmail is a receiving/disposable inbox service, not an SMTP sending provider.
-Users can request a reset to a valid Yopmail address without special settings;
-the configured SMTP provider sends the message, subject to the recipient
-provider's delivery rules. The reset link uses the backend `CLIENT_URL`, expires after 15
-minutes, and can be used once. Missing SMTP settings or failed connection
-verification return a generic service-unavailable response before account
-lookup.
-If an individual message is rejected after verification, the token is cleared
-and the failure is logged without changing the generic reset response, so the
-endpoint does not reveal whether an email belongs to an account.
+The configured SMTP provider sends the message, subject to the recipient
+provider's delivery rules. The reset link uses the backend `CLIENT_URL`, expires
+after 15 minutes, and can be used once. Missing SMTP settings or failed
+connection verification return a generic service-unavailable response before
+account lookup. If an individual message is rejected, its token is cleared and
+the failure is logged, while the API still returns the same generic accepted
+response used for unknown email addresses. A successful SMTP submission means
+the provider accepted the message; it does not guarantee inbox placement.
+Check the sender provider's delivery/activity logs, verify the sender domain and
+SPF/DKIM records, and check spam/promotions folders. For Gmail SMTP, make
+`SMTP_FROM` match the authenticated Gmail address or a configured send-as alias.
 
 Run `npm run email:verify` from the backend folder to check the SMTP connection.
 The verification command reports safe error codes and never prints credentials.

@@ -155,7 +155,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Request a password reset email",
         description:
-          "Requests a short-lived reset link. A generic accepted response is returned for unknown email addresses; SMTP configuration and connection failures use a generic service-unavailable response.",
+          "Requests a short-lived reset link. A generic accepted response is returned for unknown email addresses and individual message delivery failures. A generic service-unavailable response is returned if the email service cannot be configured or authenticated before the account lookup.",
         requestBody: {
           required: true,
           content: {

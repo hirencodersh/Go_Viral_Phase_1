@@ -107,6 +107,8 @@ export const passwordResetService = {
         "Password reset email delivery failed:",
         getEmailServiceErrorCode(error)
       );
+      // Keep the public response the same for unknown accounts and failed
+      // deliveries. The detailed failure remains available in server logs.
     }
   },
 

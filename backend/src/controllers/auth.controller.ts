@@ -44,7 +44,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   await passwordResetService.requestReset(req.body.email);
   res.status(202).json({
     success: true,
-    message: "If an account exists for this email, reset instructions have been sent.",
+    message:
+      "If an account exists for this email, reset instructions will be sent if email delivery is available.",
     data: null,
   });
 });

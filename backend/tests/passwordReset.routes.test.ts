@@ -34,7 +34,8 @@ describe("Password reset API", () => {
     expect(response.status).toBe(202);
     expect(response.body).toEqual({
       success: true,
-      message: "If an account exists for this email, reset instructions have been sent.",
+      message:
+        "If an account exists for this email, reset instructions will be sent if email delivery is available.",
       data: null,
     });
     expect(service.requestReset).toHaveBeenCalledWith(email.toLowerCase());

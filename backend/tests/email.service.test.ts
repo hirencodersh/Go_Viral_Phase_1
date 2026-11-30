@@ -82,10 +82,26 @@ describe("Reusable email service", () => {
     });
   });
 
+  it("treats a provider-rejected recipient as a delivery failure", async () => {
+    mailTransport.sendMail.mockResolvedValue({ rejected: ["person@example.test"] });
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(emailService.sendEmail({
+      to: "person@example.test",
+      subject: "Test",
+      text: "Plain text",
+      html: "<p>HTML</p>",
+    })).rejects.toMatchObject({ code: "SMTP_SEND_FAILED" });
+
+    expect(errorLog).toHaveBeenCalledWith("SMTP email delivery failed (recipient rejected).");
+    errorLog.mockRestore();
+  });
+
   it("uses secure TLS for SMTP port 465", async () => {
     process.env.SMTP_HOST = "smtp.gmail.com";
     process.env.SMTP_PORT = "465";
     process.env.SMTP_SECURE = "true";
+    process.env.SMTP_PASS = "abcdefghijklmnop";
 
     await emailService.verifyEmailConnection();
 
@@ -184,6 +200,62 @@ describe("Reusable email service", () => {
     ).rejects.toMatchObject({ code: "SMTP_SEND_FAILED" });
 
     expect(errorLog).toHaveBeenCalledWith("SMTP email delivery failed (EAUTH).");
+    errorLog.mockRestore();
+  });
+
+  it("logs safe SMTP envelope rejection details without exposing addresses", async () => {
+    mailTransport.sendMail.mockRejectedValue(
+      Object.assign(new Error("sender or recipient was rejected"), {
+        code: "EENVELOPE",
+        command: "RCPT TO",
+        responseCode: 550,
+        response: "550 Rejected recipient secret@example.com",
+      })
+    );
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(
+      emailService.sendEmail({
+        to: "person@example.test",
+        subject: "Test",
+        text: "Plain text",
+        html: "<p>HTML</p>",
+      })
+    ).rejects.toMatchObject({ code: "SMTP_SEND_FAILED" });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "SMTP email delivery failed (EENVELOPE, command=RCPT TO, response=550, provider=550 Rejected recipient [address])."
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret@example.com");
+    errorLog.mockRestore();
+  });
+
+  it("logs sanitized DATA rejection reasons for SMTP delivery failures", async () => {
+    mailTransport.sendMail.mockRejectedValue(
+      Object.assign(new Error("message rejected"), {
+        code: "EMESSAGE",
+        command: "DATA",
+        responseCode: 550,
+        response:
+          "550-5.7.26 Message rejected for sender@example.com. See https://mail.example.test/help",
+      })
+    );
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(
+      emailService.sendEmail({
+        to: "person@example.test",
+        subject: "Test",
+        text: "Plain text",
+        html: "<p>HTML</p>",
+      })
+    ).rejects.toMatchObject({ code: "SMTP_SEND_FAILED" });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "SMTP email delivery failed (EMESSAGE, command=DATA, response=550, provider=550-5.7.26 Message rejected for [address]. See [url])."
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("sender@example.com");
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("mail.example.test");
     errorLog.mockRestore();
   });
 });

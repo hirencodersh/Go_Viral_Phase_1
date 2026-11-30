@@ -141,15 +141,30 @@ Vercel Function. Vercel installs each app from its own lockfile with
 `npm ci --include=dev`, then builds from the root with `npm run build`. Keeping
 the frontend lockfile's platform-specific optional packages intact is
 necessary for Vite's native Rolldown binding on Vercel's Linux build image.
-The project Node version is pinned to 22.x. In Vercel, set the project root to
-the repository root and do not override these commands. Configure these
+The project Node version is pinned to 22.x; set Vercel's Node.js version to
+22.x as well. In Vercel, set the project root to the repository root and do not
+override these commands. Configure these
 Production environment variables: `NODE_ENV=production`,
 `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (the production Vercel origin), and
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
 Keep secrets in Vercel's backend environment only; do not prefix them with
-`VITE_`. Set the Atlas network access rules to allow Vercel connections.
+`VITE_`. The ignored `backend/.env.development` file is for local development
+only; Vercel does not read it. Add these variables to the correct Vercel
+project's Production scope instead. Set the Atlas network access rules to
+allow Vercel connections.
 
-The frontend uses same-origin `/api` requests, and new photos/videos upload
+Password reset email also requires SMTP settings in Vercel Production:
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and
+`SMTP_FROM`; alternatively, set `RESEND_API_KEY` and a verified `SMTP_FROM`.
+For Gmail, use an App Password and an authenticated sender address or configured
+send-as alias. For Resend, the sender domain must be verified. SMTP acceptance
+does not guarantee inbox delivery, so check provider delivery logs and spam
+folders after a successful send. Locally, `npm run email:verify` checks only
+SMTP connection/authentication; add `-- --to you@example.com` to send an explicit
+test email and verify message delivery.
+
+The frontend uses same-origin `/api` requests; Vercel rewrites nested API URLs
+such as `/api/auth/me` to the shared Express function. New photos/videos upload
 directly to Cloudinary so media does not pass through Vercel's function request
 limit or temporary filesystem. Existing files stored on another host must be
 migrated to Cloudinary separately. Set the same required backend variables for

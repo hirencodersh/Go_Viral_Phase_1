@@ -1,7 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import TextInput from "../../../components/ui/TextInput";
 import { AuthLayout } from "../../../layouts/AuthLayout";
 import { authApi, getApiErrorMessage } from "../auth.api";
@@ -12,7 +17,17 @@ import {
 
 export function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get("token") ?? "";
+  const location = useLocation();
+  const navigate = useNavigate();
+  const urlToken = searchParams.get("token");
+  const retainedToken =
+    typeof location.state === "object" &&
+    location.state !== null &&
+    "resetToken" in location.state &&
+    typeof location.state.resetToken === "string"
+      ? location.state.resetToken
+      : "";
+  const token = urlToken ?? retainedToken;
   const hasValidToken = /^[A-Za-z0-9_-]{32,128}$/.test(token);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -25,6 +40,30 @@ export function ResetPasswordPage() {
     resolver: zodResolver(resetPasswordSchema),
     defaultValues: { token, password: "", confirmPassword: "" },
   });
+
+  useEffect(() => {
+    if (urlToken === null) {
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    params.delete("token");
+    const remainingSearch = params.toString();
+    navigate(
+      {
+        pathname: location.pathname,
+        search: remainingSearch ? `?${remainingSearch}` : "",
+        hash: location.hash,
+      },
+      { replace: true, state: { resetToken: urlToken } }
+    );
+  }, [
+    location.hash,
+    location.pathname,
+    location.search,
+    navigate,
+    urlToken,
+  ]);
 
   useEffect(() => {
     reset({ token, password: "", confirmPassword: "" });

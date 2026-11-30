@@ -5,6 +5,7 @@ export type EmailServiceErrorCode =
   | "SMTP_HOST_MISSING"
   | "SMTP_USER_MISSING"
   | "SMTP_PASSWORD_MISSING"
+  | "SMTP_GMAIL_APP_PASSWORD_INVALID"
   | "SMTP_FROM_MISSING"
   | "SMTP_PORT_INVALID"
   | "SMTP_SECURE_INVALID"
@@ -61,15 +62,27 @@ const getSmtpSettings = (): SmtpSettings => {
     throw new EmailServiceError("SMTP_USER_MISSING", "SMTP_USER is missing.");
   }
 
-  const password =
+  const configuredPassword =
     resendApiKey ||
     process.env.SMTP_PASS ||
     process.env.SMTP_PASSWORD ||
     "";
-  if (!password.trim()) {
+  if (!configuredPassword.trim()) {
     throw new EmailServiceError(
       "SMTP_PASSWORD_MISSING",
       "SMTP_PASS is missing."
+    );
+  }
+  // Google displays App Passwords in groups separated by spaces. Remove those
+  // spaces before AUTH and fail early when a normal account password was used.
+  const password =
+    host.toLowerCase() === "smtp.gmail.com"
+      ? configuredPassword.replace(/\s+/g, "")
+      : configuredPassword.trim();
+  if (host.toLowerCase() === "smtp.gmail.com" && password.length !== 16) {
+    throw new EmailServiceError(
+      "SMTP_GMAIL_APP_PASSWORD_INVALID",
+      "Gmail SMTP requires a 16-character Google App Password."
     );
   }
 
@@ -166,6 +179,41 @@ const getSafeTransportErrorCode = (error: unknown): string => {
     : "UNKNOWN";
 };
 
+const getSafeTransportErrorDetails = (error: unknown): string => {
+  const details = [getSafeTransportErrorCode(error)];
+  if (typeof error !== "object" || error === null) {
+    return details.join(", ");
+  }
+
+  if ("command" in error && typeof error.command === "string") {
+    const command = error.command.toUpperCase();
+    if (/^[A-Z ]{1,32}$/.test(command)) {
+      details.push(`command=${command}`);
+    }
+  }
+  if (
+    "responseCode" in error &&
+    typeof error.responseCode === "number" &&
+    Number.isInteger(error.responseCode)
+  ) {
+    details.push(`response=${error.responseCode}`);
+  }
+  if ("response" in error && typeof error.response === "string") {
+    const response = error.response
+      .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[address]")
+      .replace(/\bhttps?:\/\/\S+/gi, "[url]")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 200);
+    if (response) {
+      details.push(`provider=${response}`);
+    }
+  }
+
+  return details.join(", ");
+};
+
 export const getEmailServiceErrorCode = (
   error: unknown
 ): EmailServiceErrorCode =>
@@ -189,7 +237,7 @@ export const emailService = {
       verifiedSettingsHash = undefined;
       verifiedAt = 0;
       console.error(
-        `SMTP connection verification failed (${getSafeTransportErrorCode(error)}).`
+        `SMTP connection verification failed (${getSafeTransportErrorDetails(error)}).`
       );
       throw new EmailServiceError(
         "SMTP_VERIFY_FAILED",
@@ -201,10 +249,20 @@ export const emailService = {
   async sendEmail(message: EmailMessage): Promise<void> {
     const { from, transporter } = getTransport();
     try {
-      await transporter.sendMail({ ...message, from });
+      const result = await transporter.sendMail({ ...message, from });
+      if (Array.isArray(result.rejected) && result.rejected.length > 0) {
+        console.error("SMTP email delivery failed (recipient rejected).");
+        throw new EmailServiceError(
+          "SMTP_SEND_FAILED",
+          "The mail provider rejected the recipient."
+        );
+      }
     } catch (error) {
+      if (error instanceof EmailServiceError) {
+        throw error;
+      }
       console.error(
-        `SMTP email delivery failed (${getSafeTransportErrorCode(error)}).`
+        `SMTP email delivery failed (${getSafeTransportErrorDetails(error)}).`
       );
       throw new EmailServiceError(
         "SMTP_SEND_FAILED",

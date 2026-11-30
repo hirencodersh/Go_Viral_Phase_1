@@ -120,7 +120,7 @@ describe("Password reset service", () => {
     errorLog.mockRestore();
   });
 
-  it("clears the reset token and logs send failures without exposing account existence", async () => {
+  it("clears the reset token and returns normally when email delivery fails", async () => {
     findOneMock.mockReturnValue({
       select: jest.fn().mockResolvedValue(user),
     });

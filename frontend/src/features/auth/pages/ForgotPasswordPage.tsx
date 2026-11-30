@@ -61,8 +61,9 @@ export function ForgotPasswordPage() {
         )}
         {requestAccepted && (
           <div className="form-alert form-alert-success" role="status">
-            If an account exists for this email, reset instructions have been
-            accepted for delivery. Check your inbox and spam folder.
+            If an account exists, a reset link will be sent if email delivery is
+            available. Check your spam folder; if it does not arrive, try again
+            later.
           </div>
         )}
         <form className="auth-form" onSubmit={onSubmit} noValidate>
