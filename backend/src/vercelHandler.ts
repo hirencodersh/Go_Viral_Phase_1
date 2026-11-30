@@ -19,9 +19,22 @@ const initialize = (): Promise<void> => {
   return initialization;
 };
 
+const restoreRewrittenApiPath = (requestUrl: string): string => {
+  const url = new URL(requestUrl, "http://localhost");
+  const path = url.searchParams.get("__path");
+  if (path === null) {
+    return requestUrl;
+  }
+
+  url.searchParams.delete("__path");
+  url.pathname = `/api/${path.replace(/^\/+/, "")}`;
+  return `${url.pathname}${url.search}`;
+};
+
 const vercelHandler = async (req: Request, res: Response): Promise<void> => {
   try {
     await initialize();
+    req.url = restoreRewrittenApiPath(req.url);
     app(req, res);
   } catch (error) {
     const details =

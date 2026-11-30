@@ -61,11 +61,16 @@ describe("Vercel API handler", () => {
       const failed = await request(server).get("/api/health");
       const recovered = await request(server).get("/api/health");
       const warm = await request(server).get("/api/health");
+      const nestedRoute = await request(server).get(
+        "/api/[...path]?__path=auth/me"
+      );
 
       expect(failed.status).toBe(503);
       expect(failed.body.message).toBe("API service is unavailable");
       expect(recovered.status).toBe(200);
       expect(warm.status).toBe(200);
+      expect(nestedRoute.status).toBe(401);
+      expect(nestedRoute.body.message).toBe("Authentication required");
       expect(database).toHaveBeenCalledTimes(2);
       expect(consoleError).toHaveBeenCalledWith(
         "Vercel API initialization failed:",
