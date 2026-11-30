@@ -137,10 +137,12 @@ Cross-site deployments need an explicit CSRF-token strategy.
 ## Deploy the full stack to Vercel
 
 The root `vercel.json` builds the frontend and serves the Express API from a
-Vercel Function. The root npm workspaces and lockfile let Vercel install both
-applications with one `npm ci --include=dev` command, then build with
-`npm run build`. In Vercel, set the project root to the repository root and do
-not override those commands with per-folder install commands. Configure these
+Vercel Function. Vercel installs each app from its own lockfile with
+`npm ci --include=dev`, then builds from the root with `npm run build`. Keeping
+the frontend lockfile's platform-specific optional packages intact is
+necessary for Vite's native Rolldown binding on Vercel's Linux build image.
+The project Node version is pinned to 22.x. In Vercel, set the project root to
+the repository root and do not override these commands. Configure these
 Production environment variables: `NODE_ENV=production`,
 `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (the production Vercel origin), and
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.

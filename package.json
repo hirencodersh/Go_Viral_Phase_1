@@ -1,14 +1,10 @@
 {
   "name": "social-media-platform",
   "private": true,
-  "workspaces": [
-    "backend",
-    "frontend"
-  ],
   "scripts": {
-    "build": "npm run build --workspace=frontend"
+    "build": "npm run build --prefix frontend"
   },
   "engines": {
-    "node": ">=20.19.0"
+    "node": "22.x"
   }
 }
