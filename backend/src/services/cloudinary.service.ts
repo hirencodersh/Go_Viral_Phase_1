@@ -39,7 +39,17 @@ const getCloudinaryConfig = () => {
   const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
   const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 
+  const missingVariables = [
+    !cloudName && "CLOUDINARY_CLOUD_NAME",
+    !apiKey && "CLOUDINARY_API_KEY",
+    !apiSecret && "CLOUDINARY_API_SECRET",
+  ].filter((variable): variable is string => Boolean(variable));
+
   if (!cloudName || !apiKey || !apiSecret) {
+    console.error(
+      "Cloudinary media uploads are not configured. Missing:",
+      missingVariables.join(", ")
+    );
     throw new AppError(503, "Media uploads are not configured");
   }
 

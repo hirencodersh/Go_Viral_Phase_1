@@ -66,6 +66,20 @@ describe("Cloudinary media uploads", () => {
     expect(signature).not.toHaveProperty("apiSecret");
   });
 
+  it("reports missing Cloudinary variable names without exposing values", () => {
+    delete process.env.CLOUDINARY_API_SECRET;
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    expect(() => createUploadSignature(userId, "post-image")).toThrow(
+      "Media uploads are not configured"
+    );
+    expect(errorLog).toHaveBeenCalledWith(
+      "Cloudinary media uploads are not configured. Missing:",
+      "CLOUDINARY_API_SECRET"
+    );
+    errorLog.mockRestore();
+  });
+
   it("accepts only an existing asset in the user's Cloudinary folder", async () => {
     resource.mockResolvedValue({
       public_id: publicId,
