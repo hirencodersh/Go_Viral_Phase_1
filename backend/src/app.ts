@@ -8,11 +8,13 @@ import cookieParser from "cookie-parser";
 import apiRoutes from "./routes";
 import { errorHandler } from "./middleware/errorHandler";
 import { notFoundHandler } from "./middleware/notFound";
+import { csrfProtection } from "./middleware/csrfProtection";
 import swaggerUi from "swagger-ui-express";
 import { openApiDocument } from "./docs/openapi";
 
 const app: Application = express();
 
+app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
 app.use(helmet());
 
 app.use(
@@ -57,7 +59,7 @@ app.get("/api-docs.json", (_req, res) => {
   res.status(200).json(openApiDocument);
 });
 
-app.use("/api", apiRoutes);
+app.use("/api", csrfProtection, apiRoutes);
 
 if (
   process.env.NODE_ENV === "production" &&

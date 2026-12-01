@@ -20,27 +20,27 @@ const parseRecipient = (): string | undefined => {
   throw new Error("Usage: npm run email:verify [-- --to recipient@example.com]");
 };
 
-const verifySmtp = async (): Promise<void> => {
+const verifyEmailProvider = async (): Promise<void> => {
   try {
     const recipient = parseRecipient();
     await emailService.verifyEmailConnection();
     if (!recipient) {
       console.log(
-        "SMTP connection and authentication verified; no email was sent. Use --to <recipient> to test delivery."
+        "Email provider connection verified; no email was sent. Use --to <recipient> to test delivery."
       );
       return;
     }
 
     await emailService.sendEmail({
       to: recipient,
-      subject: "Socially SMTP delivery test",
+      subject: "Socially email delivery test",
       text: "This is a test message confirming that Socially can send email.",
       html: "<p>This is a test message confirming that Socially can send email.</p>",
     });
-    console.log("SMTP test email was accepted by the mail server.");
+    console.log("Test email was accepted by the configured provider.");
   } catch (error) {
     console.error(
-      "SMTP verification or test delivery failed:",
+      "Email provider verification or test delivery failed:",
       error instanceof Error && error.message.startsWith("Usage:")
         ? error.message
         : getEmailServiceErrorCode(error)
@@ -49,4 +49,4 @@ const verifySmtp = async (): Promise<void> => {
   }
 };
 
-void verifySmtp();
+void verifyEmailProvider();

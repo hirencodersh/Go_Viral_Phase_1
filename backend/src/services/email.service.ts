@@ -12,6 +12,8 @@ export type EmailServiceErrorCode =
   | "SMTP_TLS_MODE_INVALID"
   | "SMTP_VERIFY_FAILED"
   | "SMTP_SEND_FAILED"
+  | "RESEND_VERIFY_FAILED"
+  | "RESEND_SEND_FAILED"
   | "EMAIL_UNKNOWN_ERROR";
 
 export class EmailServiceError extends Error {
@@ -40,30 +42,68 @@ interface SmtpSettings {
   from: string;
 }
 
+interface ResendSettings {
+  apiKey: string;
+  from: string;
+  settingsHash: string;
+}
+
 type MailTransporter = ReturnType<typeof nodemailer.createTransport>;
 
+const RESEND_API_URL = "https://api.resend.com";
+const EMAIL_REQUEST_TIMEOUT_MS = 10_000;
 let cachedTransporter: MailTransporter | undefined;
 let cachedSettingsHash: string | undefined;
 let verifiedSettingsHash: string | undefined;
 let verifiedAt = 0;
 const VERIFICATION_CACHE_MS = 60 * 1000;
 
+class ResendApiError extends Error {
+  constructor(public readonly status: number) {
+    super(`Resend API returned HTTP ${status}.`);
+    this.name = "ResendApiError";
+  }
+}
+
+const hasResendApiKey = (): boolean =>
+  Boolean(process.env.RESEND_API_KEY?.trim());
+
+const getResendSettings = (): ResendSettings => {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey) {
+    throw new EmailServiceError(
+      "EMAIL_UNKNOWN_ERROR",
+      "RESEND_API_KEY is missing."
+    );
+  }
+
+  const from = process.env.SMTP_FROM?.trim();
+  if (!from) {
+    throw new EmailServiceError(
+      "SMTP_FROM_MISSING",
+      "SMTP_FROM must be a sender address verified with Resend."
+    );
+  }
+
+  const settingsHash = createHash("sha256")
+    .update(["resend", apiKey, from].join("\0"))
+    .digest("hex");
+
+  return { apiKey, from, settingsHash };
+};
+
 const getSmtpSettings = (): SmtpSettings => {
-  const resendApiKey = process.env.RESEND_API_KEY?.trim();
-  const host = resendApiKey
-    ? "smtp.resend.com"
-    : process.env.SMTP_HOST?.trim();
+  const host = process.env.SMTP_HOST?.trim();
   if (!host) {
     throw new EmailServiceError("SMTP_HOST_MISSING", "SMTP_HOST is missing.");
   }
 
-  const user = resendApiKey ? "resend" : process.env.SMTP_USER?.trim();
+  const user = process.env.SMTP_USER?.trim();
   if (!user) {
     throw new EmailServiceError("SMTP_USER_MISSING", "SMTP_USER is missing.");
   }
 
   const configuredPassword =
-    resendApiKey ||
     process.env.SMTP_PASS ||
     process.env.SMTP_PASSWORD ||
     "";
@@ -87,15 +127,9 @@ const getSmtpSettings = (): SmtpSettings => {
   }
 
   const from = process.env.SMTP_FROM?.trim();
-  if (resendApiKey && !from) {
-    throw new EmailServiceError(
-      "SMTP_FROM_MISSING",
-      "SMTP_FROM must be a sender address verified with Resend."
-    );
-  }
 
   const rawPort = process.env.SMTP_PORT?.trim();
-  const port = rawPort ? Number(rawPort) : resendApiKey ? 465 : 587;
+  const port = rawPort ? Number(rawPort) : 587;
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new EmailServiceError(
       "SMTP_PORT_INVALID",
@@ -169,6 +203,11 @@ const getTransport = (): {
   };
 };
 
+const getResendErrorDetails = (error: unknown): string =>
+  error instanceof ResendApiError
+    ? `HTTP ${error.status}`
+    : getSafeTransportErrorDetails(error);
+
 const getSafeTransportErrorCode = (error: unknown): string => {
   if (typeof error !== "object" || error === null || !("code" in error)) {
     return "UNKNOWN";
@@ -221,6 +260,39 @@ export const getEmailServiceErrorCode = (
 
 export const emailService = {
   async verifyEmailConnection(): Promise<void> {
+    if (hasResendApiKey()) {
+      const { apiKey, settingsHash } = getResendSettings();
+      if (
+        verifiedSettingsHash === settingsHash &&
+        Date.now() - verifiedAt < VERIFICATION_CACHE_MS
+      ) {
+        return;
+      }
+
+      try {
+        const response = await fetch(`${RESEND_API_URL}/domains`, {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          throw new ResendApiError(response.status);
+        }
+        verifiedSettingsHash = settingsHash;
+        verifiedAt = Date.now();
+      } catch (error) {
+        verifiedSettingsHash = undefined;
+        verifiedAt = 0;
+        console.error(
+          `Resend API connection verification failed (${getResendErrorDetails(error)}).`
+        );
+        throw new EmailServiceError(
+          "RESEND_VERIFY_FAILED",
+          "Unable to verify the Resend email connection."
+        );
+      }
+      return;
+    }
+
     const { settingsHash, transporter } = getTransport();
     if (
       verifiedSettingsHash === settingsHash &&
@@ -247,6 +319,33 @@ export const emailService = {
   },
 
   async sendEmail(message: EmailMessage): Promise<void> {
+    if (hasResendApiKey()) {
+      const { apiKey, from } = getResendSettings();
+      try {
+        const response = await fetch(`${RESEND_API_URL}/emails`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ...message, from }),
+          signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          throw new ResendApiError(response.status);
+        }
+      } catch (error) {
+        console.error(
+          `Resend email delivery failed (${getResendErrorDetails(error)}).`
+        );
+        throw new EmailServiceError(
+          "RESEND_SEND_FAILED",
+          "Unable to send the email."
+        );
+      }
+      return;
+    }
+
     const { from, transporter } = getTransport();
     try {
       const result = await transporter.sendMail({ ...message, from });

@@ -167,6 +167,29 @@ describe("Authentication API", () => {
     );
   });
 
+  it("sets a partitioned cross-site cookie in production", async () => {
+    process.env.NODE_ENV = "production";
+    service.login.mockResolvedValue({
+      token: "signed-token",
+      rememberMe: false,
+      user,
+    });
+
+    const response = await request(app)
+      .post("/api/auth/login")
+      .set("Origin", "http://localhost:5173")
+      .send({
+        email: "taylor@example.com",
+        password: "A-strong-password1",
+        rememberMe: false,
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.headers["set-cookie"][0]).toMatch(/SameSite=None/i);
+    expect(response.headers["set-cookie"][0]).toMatch(/Secure/i);
+    expect(response.headers["set-cookie"][0]).toMatch(/Partitioned/i);
+  });
+
   it("returns a generic unauthorized response for invalid credentials", async () => {
     service.login.mockRejectedValue(
       new AppError(401, "Invalid email or password")

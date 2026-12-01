@@ -64,15 +64,12 @@ for `SMTP_PASS`; when `SMTP_FROM` is blank, `SMTP_USER` is used as the sender.
 SMTP settings are validated when email is used so missing mail configuration
 does not prevent unrelated API features from starting.
 
-Resend can be used as the SMTP provider without another package. Set
-`RESEND_API_KEY` and `SMTP_FROM` to an address on a domain verified in Resend.
-When the key is present, the backend automatically uses `smtp.resend.com`, the
-SMTP username `resend`, and the API key as the SMTP password; any old
-`SMTP_HOST`, `SMTP_USER`, or `SMTP_PASS` values are ignored. Port `587` with
-`SMTP_SECURE=false` works; if `SMTP_PORT` and `SMTP_SECURE` are omitted, Resend
-defaults to port `465` with secure TLS. Resend requires a verified sending
-domain, so a Gmail address is not a valid `SMTP_FROM` unless that domain is
-verified with Resend.
+Resend is supported through its HTTPS API, avoiding outbound SMTP connections.
+Set `RESEND_API_KEY` and `SMTP_FROM` to a sender address on a domain verified
+in Resend. When the key is present, the backend uses `api.resend.com` over
+HTTPS; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` are ignored.
+Resend requires a verified sending domain, so a Gmail address is not a valid
+`SMTP_FROM` unless that domain is verified with Resend.
 
 Common settings use port `587` with `SMTP_SECURE=false` (STARTTLS). Gmail uses
 `smtp.gmail.com` and requires a Google App Password. Outlook.com commonly uses
@@ -94,18 +91,19 @@ Check the sender provider's delivery/activity logs, verify the sender domain and
 SPF/DKIM records, and check spam/promotions folders. For Gmail SMTP, make
 `SMTP_FROM` match the authenticated Gmail address or a configured send-as alias.
 
-Run `npm run email:verify` from the backend folder to check the SMTP connection.
-The verification command reports safe error codes and never prints credentials.
+Run `npm run email:verify` from the backend folder to check the configured
+email provider. The verification command reports safe error codes and never
+prints credentials.
 The password-reset URL is generated on the backend from `CLIENT_URL`; it does
 not require or expose an SMTP or application URL variable in the frontend.
 
 Register and login return a JWT in `data.token`. Send it on protected API
 requests with `Authorization: Bearer <token>`. The same token is also issued in
-an `HttpOnly`, `SameSite=Lax` cookie for browser clients; production cookies
-use `Secure`. The frontend continues to use the cookie and does not store the
-JWT in JavaScript. The configured CORS origin is `CLIENT_URL`. For cross-site
-deployments, use a same-site frontend/API hostname or add a CSRF-token strategy
-before changing the cookie policy.
+an HttpOnly cookie for browser clients; production cookies use `Secure`,
+`SameSite=None`, and `Partitioned` for cross-site frontend/API deployments.
+The frontend continues to use the cookie and does not store the JWT in
+JavaScript. State-changing browser requests are checked against `CLIENT_URL`
+to prevent cross-origin requests.
 
 ## Swagger UI
 
@@ -174,9 +172,9 @@ provider (do not commit a production `.env` file):
 | `MONGO_URI` | Production MongoDB connection string |
 | `JWT_SECRET` | A unique random secret of at least 32 characters |
 | `CLIENT_URL` | Exact deployed frontend origin, e.g. `https://your-app.vercel.app` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Values supplied by your outgoing mail provider |
-| `SMTP_USER`, `SMTP_PASS` | Credentials for that provider; use a Gmail App Password for Gmail |
-| `RESEND_API_KEY` | Optional Resend API key; when set, use `SMTP_FROM` on a Resend-verified domain |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Values supplied by your SMTP provider; not needed with Resend |
+| `SMTP_USER`, `SMTP_PASS` | SMTP credentials; use a Gmail App Password for Gmail |
+| `RESEND_API_KEY` | Optional Resend API key; when set, the backend uses Resend over HTTPS |
 | `SMTP_FROM` | Optional sender address approved by the provider |
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name used for signed media uploads |
 | `CLOUDINARY_API_KEY` | Cloudinary API key; keep private to the backend |

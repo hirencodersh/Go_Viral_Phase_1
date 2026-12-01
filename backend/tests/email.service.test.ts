@@ -8,6 +8,7 @@ jest.mock("nodemailer", () => ({
 }));
 
 const createTransportMock = nodemailer.createTransport as jest.Mock;
+const fetchMock = jest.spyOn(globalThis, "fetch");
 const mailTransport = {
   verify: jest.fn(),
   sendMail: jest.fn(),
@@ -31,6 +32,7 @@ describe("Reusable email service", () => {
     mailTransport.sendMail.mockReset().mockResolvedValue({});
     mailTransport.close.mockReset();
     createTransportMock.mockReset().mockReturnValue(mailTransport);
+    fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));
   });
 
   it.each([
@@ -116,24 +118,83 @@ describe("Reusable email service", () => {
     expect(mailTransport.verify).toHaveBeenCalledTimes(1);
   });
 
-  it("uses Resend SMTP credentials when RESEND_API_KEY is configured", async () => {
+  it("verifies Resend through its HTTPS API", async () => {
     process.env.RESEND_API_KEY = "re_test_api_key";
 
     await emailService.verifyEmailConnection();
 
-    expect(createTransportMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.resend.com/domains",
       expect.objectContaining({
-        host: "smtp.resend.com",
-        port: 587,
-        secure: false,
-        requireTLS: true,
-        auth: {
-          user: "resend",
-          pass: "re_test_api_key",
-        },
+        headers: { Authorization: "Bearer re_test_api_key" },
       })
     );
-    expect(mailTransport.verify).toHaveBeenCalledTimes(1);
+    expect(createTransportMock).not.toHaveBeenCalled();
+  });
+
+  it("sends Resend email through its HTTPS API", async () => {
+    process.env.RESEND_API_KEY = "re_test_api_key";
+    const message = {
+      to: "person@example.test",
+      subject: "Test",
+      text: "Plain text",
+      html: "<p>HTML</p>",
+    };
+
+    await emailService.sendEmail(message);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.resend.com/emails",
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          Authorization: "Bearer re_test_api_key",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ...message,
+          from: "Socially <sender@example.test>",
+        }),
+      })
+    );
+    expect(createTransportMock).not.toHaveBeenCalled();
+  });
+
+  it("reports Resend verification failures without logging the API key", async () => {
+    process.env.RESEND_API_KEY = "re_test_invalid_key";
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(emailService.verifyEmailConnection()).rejects.toMatchObject({
+      code: "RESEND_VERIFY_FAILED",
+    });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "Resend API connection verification failed (HTTP 401)."
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("re_test_invalid_key");
+    errorLog.mockRestore();
+  });
+
+  it("reports Resend send failures without logging the API key", async () => {
+    process.env.RESEND_API_KEY = "re_test_send_failure";
+    fetchMock.mockResolvedValue(new Response(null, { status: 403 }));
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(
+      emailService.sendEmail({
+        to: "person@example.test",
+        subject: "Test",
+        text: "Plain text",
+        html: "<p>HTML</p>",
+      })
+    ).rejects.toMatchObject({ code: "RESEND_SEND_FAILED" });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "Resend email delivery failed (HTTP 403)."
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("re_test_send_failure");
+    errorLog.mockRestore();
   });
 
   it("requires a configured sender address when using Resend", async () => {
@@ -150,6 +211,7 @@ describe("Reusable email service", () => {
     ).rejects.toMatchObject({ code: "SMTP_FROM_MISSING" });
 
     expect(createTransportMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("supports the previous SMTP_PASSWORD environment variable name", async () => {
