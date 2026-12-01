@@ -157,10 +157,12 @@ for deployment and Atlas network-access steps.
 
 For a standalone Render backend service with its **Root Directory** set to
 `backend`, use `npm ci --include=dev && npm run build` as the build command and
-`npm start` as the start command. TypeScript and the backend's `@types/*`
-packages are dev dependencies required during the build. The backend `.npmrc`
-includes dev dependencies even when `NODE_ENV=production`, and the explicit
-`--include=dev` in the build command makes the requirement clear.
+`npm start` as the start command. Keep `SERVE_FRONTEND` unset or set it to
+`false`; the standalone API does not include the frontend build. TypeScript and
+the backend's `@types/*` packages are dev dependencies required during the
+build. The backend `.npmrc` includes dev dependencies even when
+`NODE_ENV=production`, and the explicit `--include=dev` in the build command
+makes the requirement clear.
 
 For production, configure environment variables in the backend hosting
 provider (do not commit a production `.env` file):
@@ -168,6 +170,7 @@ provider (do not commit a production `.env` file):
 | Backend variable | Production value |
 | --- | --- |
 | `NODE_ENV` | `production` |
+| `SERVE_FRONTEND` | `true` only when the backend deployment also builds and serves `frontend/dist`; otherwise leave unset or use `false` |
 | `MONGO_URI` | Production MongoDB connection string |
 | `JWT_SECRET` | A unique random secret of at least 32 characters |
 | `CLIENT_URL` | Exact deployed frontend origin, e.g. `https://your-app.vercel.app` |
