@@ -158,8 +158,9 @@ for deployment and Atlas network-access steps.
 For a standalone Render backend service with its **Root Directory** set to
 `backend`, use `npm ci --include=dev && npm run build` as the build command and
 `npm start` as the start command. TypeScript and the backend's `@types/*`
-packages are dev dependencies required during the build; plain `npm install`
-can omit them when `NODE_ENV=production`.
+packages are dev dependencies required during the build. The backend `.npmrc`
+includes dev dependencies even when `NODE_ENV=production`, and the explicit
+`--include=dev` in the build command makes the requirement clear.
 
 For production, configure environment variables in the backend hosting
 provider (do not commit a production `.env` file):
