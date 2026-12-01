@@ -155,6 +155,12 @@ password, set the new URI as the Render `MONGO_URI` secret, and keep the exact
 public app URL in both `CLIENT_URL` and `PUBLIC_API_URL`. See the root README
 for deployment and Atlas network-access steps.
 
+For a standalone Render backend service with its **Root Directory** set to
+`backend`, use `npm ci --include=dev && npm run build` as the build command and
+`npm start` as the start command. TypeScript and the backend's `@types/*`
+packages are dev dependencies required during the build; plain `npm install`
+can omit them when `NODE_ENV=production`.
+
 For production, configure environment variables in the backend hosting
 provider (do not commit a production `.env` file):
 
