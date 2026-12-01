@@ -32,6 +32,7 @@ function App() {
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/profile" element={<ProfilePage />} />
           </Route>
+          <Route path="/index.html" element={<Navigate to="/" replace />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
