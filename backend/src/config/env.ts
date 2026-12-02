@@ -24,7 +24,7 @@ const environmentSchema = z
     SMTP_PASS: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     SMTP_FROM: z.string().trim().optional(),
-    RESEND_API_KEY: z.string().trim().optional(),
+    BREVO_API_KEY: z.string().trim().optional(),
   })
   .superRefine((config, context) => {
     if (config.NODE_ENV === "production" && !process.env.CLIENT_URL) {

@@ -27,7 +27,7 @@ describe("Reusable email service", () => {
     process.env.SMTP_PASS = "test-app-password";
     process.env.SMTP_FROM = "Socially <sender@example.test>";
     delete process.env.SMTP_PASSWORD;
-    delete process.env.RESEND_API_KEY;
+    delete process.env.BREVO_API_KEY;
     mailTransport.verify.mockReset().mockResolvedValue(true);
     mailTransport.sendMail.mockReset().mockResolvedValue({});
     mailTransport.close.mockReset();
@@ -118,22 +118,22 @@ describe("Reusable email service", () => {
     expect(mailTransport.verify).toHaveBeenCalledTimes(1);
   });
 
-  it("verifies Resend through its HTTPS API", async () => {
-    process.env.RESEND_API_KEY = "re_test_api_key";
+  it("verifies Brevo through its HTTPS API", async () => {
+    process.env.BREVO_API_KEY = "brevo_test_api_key";
 
     await emailService.verifyEmailConnection();
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.resend.com/domains",
+      "https://api.brevo.com/v3/account",
       expect.objectContaining({
-        headers: { Authorization: "Bearer re_test_api_key" },
+        headers: { "api-key": "brevo_test_api_key" },
       })
     );
     expect(createTransportMock).not.toHaveBeenCalled();
   });
 
-  it("sends Resend email through its HTTPS API", async () => {
-    process.env.RESEND_API_KEY = "re_test_api_key";
+  it("sends Brevo email through its HTTPS API", async () => {
+    process.env.BREVO_API_KEY = "brevo_test_api_key";
     const message = {
       to: "person@example.test",
       subject: "Test",
@@ -144,40 +144,43 @@ describe("Reusable email service", () => {
     await emailService.sendEmail(message);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.resend.com/emails",
+      "https://api.brevo.com/v3/smtp/email",
       expect.objectContaining({
         method: "POST",
         headers: {
-          Authorization: "Bearer re_test_api_key",
+          "api-key": "brevo_test_api_key",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          ...message,
-          from: "Socially <sender@example.test>",
+          sender: { email: "sender@example.test", name: "Socially" },
+          to: [{ email: message.to }],
+          subject: message.subject,
+          textContent: message.text,
+          htmlContent: message.html,
         }),
       })
     );
     expect(createTransportMock).not.toHaveBeenCalled();
   });
 
-  it("reports Resend verification failures without logging the API key", async () => {
-    process.env.RESEND_API_KEY = "re_test_invalid_key";
+  it("reports Brevo verification failures without logging the API key", async () => {
+    process.env.BREVO_API_KEY = "brevo_test_invalid_key";
     fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
 
     await expect(emailService.verifyEmailConnection()).rejects.toMatchObject({
-      code: "RESEND_VERIFY_FAILED",
+      code: "BREVO_VERIFY_FAILED",
     });
 
     expect(errorLog).toHaveBeenCalledWith(
-      "Resend API connection verification failed (HTTP 401)."
+      "Brevo API connection verification failed (HTTP 401)."
     );
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("re_test_invalid_key");
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("brevo_test_invalid_key");
     errorLog.mockRestore();
   });
 
-  it("reports Resend send failures without logging the API key", async () => {
-    process.env.RESEND_API_KEY = "re_test_send_failure";
+  it("reports Brevo send failures without logging the API key", async () => {
+    process.env.BREVO_API_KEY = "brevo_test_send_failure";
     fetchMock.mockResolvedValue(new Response(null, { status: 403 }));
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
 
@@ -188,47 +191,17 @@ describe("Reusable email service", () => {
         text: "Plain text",
         html: "<p>HTML</p>",
       })
-    ).rejects.toMatchObject({ code: "RESEND_SEND_FAILED" });
+    ).rejects.toMatchObject({ code: "BREVO_SEND_FAILED" });
 
     expect(errorLog).toHaveBeenCalledWith(
-      "Resend email delivery failed (HTTP 403)."
+      "Brevo email delivery failed (HTTP 403)."
     );
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("re_test_send_failure");
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("brevo_test_send_failure");
     errorLog.mockRestore();
   });
 
-  it("logs a sanitized Resend rejection reason", async () => {
-    process.env.RESEND_API_KEY = "re_test_send_failure";
-    fetchMock.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          message:
-            "Domain example.test is not verified for person@example.test; key re_test_send_failure",
-        }),
-        { status: 403 }
-      )
-    );
-    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
-
-    await expect(
-      emailService.sendEmail({
-        to: "person@example.test",
-        subject: "Test",
-        text: "Plain text",
-        html: "<p>HTML</p>",
-      })
-    ).rejects.toMatchObject({ code: "RESEND_SEND_FAILED" });
-
-    expect(errorLog).toHaveBeenCalledWith(
-      "Resend email delivery failed (HTTP 403, provider=Domain example.test is not verified for [address]; key [redacted])."
-    );
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("person@example.test");
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("re_test_send_failure");
-    errorLog.mockRestore();
-  });
-
-  it("requires a configured sender address when using Resend", async () => {
-    process.env.RESEND_API_KEY = "re_test_api_key";
+  it("requires a configured sender address when using Brevo", async () => {
+    process.env.BREVO_API_KEY = "brevo_test_api_key";
     delete process.env.SMTP_FROM;
 
     await expect(

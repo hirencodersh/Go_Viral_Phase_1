@@ -54,22 +54,21 @@ MongoDB keeps account credentials in `users`, public profile details in
 On startup, existing profile fields are copied from `users` into `profiles`
 before the legacy fields are removed.
 
-Password reset supports SMTP providers. Configure `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and optionally `SMTP_FROM` in
-`.env.development` (or your backend deployment environment). For Gmail, use a Google
+Password reset supports Brevo's email API and generic SMTP providers. To use
+Brevo, set `BREVO_API_KEY` and `SMTP_FROM` in `.env.development` (or your
+backend deployment environment). The sender address must be verified in
+Brevo. When `BREVO_API_KEY` is set, the backend sends through Brevo's HTTPS
+API; SMTP settings are ignored. The API key is not an SMTP password; if using
+Brevo's SMTP relay instead, use the SMTP credentials supplied by Brevo.
+
+Without `BREVO_API_KEY`, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
+`SMTP_USER`, `SMTP_PASS`, and optionally `SMTP_FROM`. For Gmail, use a Google
 16-character Google App Password, not your normal account password (remove
 spaces if you paste Google's grouped display). Port `587` uses STARTTLS and
 port `465` uses secure TLS. `SMTP_PASSWORD` is still accepted as a legacy alias
 for `SMTP_PASS`; when `SMTP_FROM` is blank, `SMTP_USER` is used as the sender.
-SMTP settings are validated when email is used so missing mail configuration
+Email settings are validated when email is used so missing mail configuration
 does not prevent unrelated API features from starting.
-
-Resend is supported through its HTTPS API, avoiding outbound SMTP connections.
-Set `RESEND_API_KEY` and `SMTP_FROM` to a sender address on a domain verified
-in Resend. When the key is present, the backend uses `api.resend.com` over
-HTTPS; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` are ignored.
-Resend requires a verified sending domain, so a Gmail address is not a valid
-`SMTP_FROM` unless that domain is verified with Resend.
 
 Common settings use port `587` with `SMTP_SECURE=false` (STARTTLS). Gmail uses
 `smtp.gmail.com` and requires a Google App Password. Outlook.com commonly uses
@@ -81,7 +80,7 @@ never commit them.
 Yopmail is a receiving/disposable inbox service, not an SMTP sending provider.
 The configured SMTP provider sends the message, subject to the recipient
 provider's delivery rules. The reset link uses the backend `CLIENT_URL`, expires
-after 15 minutes, and can be used once. Missing SMTP settings or failed
+after 15 minutes, and can be used once. Missing email settings or failed
 connection verification return a generic service-unavailable response before
 account lookup. If an individual message is rejected, its token is cleared and
 the failure is logged, while the API still returns the same generic accepted
@@ -172,9 +171,9 @@ provider (do not commit a production `.env` file):
 | `MONGO_URI` | Production MongoDB connection string |
 | `JWT_SECRET` | A unique random secret of at least 32 characters |
 | `CLIENT_URL` | Exact deployed frontend origin, e.g. `https://your-app.vercel.app` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Values supplied by your SMTP provider; not needed with Resend |
+| `BREVO_API_KEY` | Optional Brevo API key; when set, email is sent through the Brevo API |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Values supplied by your SMTP provider; ignored when `BREVO_API_KEY` is set |
 | `SMTP_USER`, `SMTP_PASS` | SMTP credentials; use a Gmail App Password for Gmail |
-| `RESEND_API_KEY` | Optional Resend API key; when set, the backend uses Resend over HTTPS |
 | `SMTP_FROM` | Optional sender address approved by the provider |
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name used for signed media uploads |
 | `CLOUDINARY_API_KEY` | Cloudinary API key; keep private to the backend |

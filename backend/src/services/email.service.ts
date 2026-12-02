@@ -12,8 +12,8 @@ export type EmailServiceErrorCode =
   | "SMTP_TLS_MODE_INVALID"
   | "SMTP_VERIFY_FAILED"
   | "SMTP_SEND_FAILED"
-  | "RESEND_VERIFY_FAILED"
-  | "RESEND_SEND_FAILED"
+  | "BREVO_VERIFY_FAILED"
+  | "BREVO_SEND_FAILED"
   | "EMAIL_UNKNOWN_ERROR";
 
 export class EmailServiceError extends Error {
@@ -42,7 +42,7 @@ interface SmtpSettings {
   from: string;
 }
 
-interface ResendSettings {
+interface BrevoSettings {
   apiKey: string;
   from: string;
   settingsHash: string;
@@ -50,7 +50,7 @@ interface ResendSettings {
 
 type MailTransporter = ReturnType<typeof nodemailer.createTransport>;
 
-const RESEND_API_URL = "https://api.resend.com";
+const BREVO_API_URL = "https://api.brevo.com/v3";
 const EMAIL_REQUEST_TIMEOUT_MS = 10_000;
 let cachedTransporter: MailTransporter | undefined;
 let cachedSettingsHash: string | undefined;
@@ -58,62 +58,24 @@ let verifiedSettingsHash: string | undefined;
 let verifiedAt = 0;
 const VERIFICATION_CACHE_MS = 60 * 1000;
 
-class ResendApiError extends Error {
+class BrevoApiError extends Error {
   constructor(
-    public readonly status: number,
-    public readonly providerMessage?: string
+    public readonly status: number
   ) {
-    super(`Resend API returned HTTP ${status}.`);
-    this.name = "ResendApiError";
+    super(`Brevo API returned HTTP ${status}.`);
+    this.name = "BrevoApiError";
   }
 }
 
-const getSafeResendMessage = (body: unknown): string | undefined => {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("message" in body) ||
-    typeof body.message !== "string"
-  ) {
-    return undefined;
-  }
+const hasBrevoApiKey = (): boolean =>
+  Boolean(process.env.BREVO_API_KEY?.trim());
 
-  const message = body.message
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[address]")
-    .replace(/\bre_[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
-    .replace(/\bhttps?:\/\/\S+/gi, "[url]")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
-  return message || undefined;
-};
-
-const getResendApiError = async (
-  response: Response
-): Promise<ResendApiError> => {
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    return new ResendApiError(response.status);
-  }
-
-  return new ResendApiError(
-    response.status,
-    getSafeResendMessage(body)
-  );
-};
-
-const hasResendApiKey = (): boolean =>
-  Boolean(process.env.RESEND_API_KEY?.trim());
-
-const getResendSettings = (): ResendSettings => {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
+const getBrevoSettings = (): BrevoSettings => {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
   if (!apiKey) {
     throw new EmailServiceError(
       "EMAIL_UNKNOWN_ERROR",
-      "RESEND_API_KEY is missing."
+      "BREVO_API_KEY is missing."
     );
   }
 
@@ -121,16 +83,32 @@ const getResendSettings = (): ResendSettings => {
   if (!from) {
     throw new EmailServiceError(
       "SMTP_FROM_MISSING",
-      "SMTP_FROM must be a sender address verified with Resend."
+      "SMTP_FROM must be a sender address verified with Brevo."
     );
   }
 
   const settingsHash = createHash("sha256")
-    .update(["resend", apiKey, from].join("\0"))
+    .update(["brevo", apiKey, from].join("\0"))
     .digest("hex");
 
   return { apiKey, from, settingsHash };
 };
+
+const parseSender = (from: string): { email: string; name?: string } => {
+  const match = from.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+  if (!match) {
+    return { email: from };
+  }
+
+  const name = match[1].trim().replace(/^["']|["']$/g, "");
+  return {
+    email: match[2].trim(),
+    ...(name ? { name } : {}),
+  };
+};
+
+const getBrevoApiError = (response: Response): BrevoApiError =>
+  new BrevoApiError(response.status);
 
 const getSmtpSettings = (): SmtpSettings => {
   const host = process.env.SMTP_HOST?.trim();
@@ -243,14 +221,9 @@ const getTransport = (): {
   };
 };
 
-const getResendErrorDetails = (error: unknown): string =>
-  error instanceof ResendApiError
-    ? [
-        `HTTP ${error.status}`,
-        error.providerMessage ? `provider=${error.providerMessage}` : undefined,
-      ]
-        .filter(Boolean)
-        .join(", ")
+const getBrevoErrorDetails = (error: unknown): string =>
+  error instanceof BrevoApiError
+    ? `HTTP ${error.status}`
     : getSafeTransportErrorDetails(error);
 
 const getSafeTransportErrorCode = (error: unknown): string => {
@@ -305,8 +278,8 @@ export const getEmailServiceErrorCode = (
 
 export const emailService = {
   async verifyEmailConnection(): Promise<void> {
-    if (hasResendApiKey()) {
-      const { apiKey, settingsHash } = getResendSettings();
+    if (hasBrevoApiKey()) {
+      const { apiKey, settingsHash } = getBrevoSettings();
       if (
         verifiedSettingsHash === settingsHash &&
         Date.now() - verifiedAt < VERIFICATION_CACHE_MS
@@ -315,12 +288,12 @@ export const emailService = {
       }
 
       try {
-        const response = await fetch(`${RESEND_API_URL}/domains`, {
-          headers: { Authorization: `Bearer ${apiKey}` },
+        const response = await fetch(`${BREVO_API_URL}/account`, {
+          headers: { "api-key": apiKey },
           signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
         });
         if (!response.ok) {
-          throw await getResendApiError(response);
+          throw getBrevoApiError(response);
         }
         verifiedSettingsHash = settingsHash;
         verifiedAt = Date.now();
@@ -328,11 +301,11 @@ export const emailService = {
         verifiedSettingsHash = undefined;
         verifiedAt = 0;
         console.error(
-          `Resend API connection verification failed (${getResendErrorDetails(error)}).`
+          `Brevo API connection verification failed (${getBrevoErrorDetails(error)}).`
         );
         throw new EmailServiceError(
-          "RESEND_VERIFY_FAILED",
-          "Unable to verify the Resend email connection."
+          "BREVO_VERIFY_FAILED",
+          "Unable to verify the Brevo email connection."
         );
       }
       return;
@@ -364,27 +337,33 @@ export const emailService = {
   },
 
   async sendEmail(message: EmailMessage): Promise<void> {
-    if (hasResendApiKey()) {
-      const { apiKey, from } = getResendSettings();
+    if (hasBrevoApiKey()) {
+      const { apiKey, from } = getBrevoSettings();
       try {
-        const response = await fetch(`${RESEND_API_URL}/emails`, {
+        const response = await fetch(`${BREVO_API_URL}/smtp/email`, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${apiKey}`,
+            "api-key": apiKey,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ ...message, from }),
+          body: JSON.stringify({
+            sender: parseSender(from),
+            to: [{ email: message.to }],
+            subject: message.subject,
+            textContent: message.text,
+            htmlContent: message.html,
+          }),
           signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
         });
         if (!response.ok) {
-          throw await getResendApiError(response);
+          throw getBrevoApiError(response);
         }
       } catch (error) {
         console.error(
-          `Resend email delivery failed (${getResendErrorDetails(error)}).`
+          `Brevo email delivery failed (${getBrevoErrorDetails(error)}).`
         );
         throw new EmailServiceError(
-          "RESEND_SEND_FAILED",
+          "BREVO_SEND_FAILED",
           "Unable to send the email."
         );
       }

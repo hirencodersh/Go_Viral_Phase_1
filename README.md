@@ -153,16 +153,15 @@ only; Vercel does not read it. Add these variables to the correct Vercel
 project's Production scope instead. Set the Atlas network access rules to
 allow Vercel connections.
 
-Password reset email also requires mail settings in Vercel Production. For SMTP,
+Password reset email also requires mail settings in Vercel Production. For
+Brevo, set `BREVO_API_KEY` and `SMTP_FROM` to a sender verified in Brevo; the
+backend uses Brevo's HTTPS API, so SMTP variables are not needed. Alternatively,
 set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and
-`SMTP_FROM`. Alternatively, set `RESEND_API_KEY` and a verified `SMTP_FROM`;
-Resend uses its HTTPS API and does not require SMTP variables.
-For Gmail, use an App Password and an authenticated sender address or configured
-send-as alias. For Resend, the sender domain must be verified. SMTP acceptance
+`SMTP_FROM` to use a generic SMTP provider. For Gmail, use an App Password and
+an authenticated sender address or configured send-as alias. A successful send
 does not guarantee inbox delivery, so check provider delivery logs and spam
-folders after a successful send. Locally, `npm run email:verify` checks the
-configured provider; add `-- --to you@example.com` to send an explicit test
-email and verify message delivery.
+folders. Locally, `npm run email:verify` checks the configured provider; add
+`-- --to you@example.com` to send an explicit test email and verify delivery.
 
 The frontend uses same-origin `/api` requests; Vercel rewrites nested API URLs
 such as `/api/auth/me` to the shared Express function. New photos/videos upload
