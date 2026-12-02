@@ -27,6 +27,8 @@ describe("Reusable email service", () => {
     process.env.SMTP_PASS = "test-app-password";
     process.env.SMTP_FROM = "Socially <sender@example.test>";
     delete process.env.SMTP_PASSWORD;
+    delete process.env.AGENTMAIL_API_KEY;
+    delete process.env.AGENTMAIL_INBOX_ID;
     delete process.env.BREVO_API_KEY;
     mailTransport.verify.mockReset().mockResolvedValue(true);
     mailTransport.sendMail.mockReset().mockResolvedValue({});
@@ -130,6 +132,81 @@ describe("Reusable email service", () => {
       })
     );
     expect(createTransportMock).not.toHaveBeenCalled();
+  });
+
+  it("verifies AgentMail using the configured inbox", async () => {
+    process.env.AGENTMAIL_API_KEY = "agentmail_test_api_key";
+    process.env.AGENTMAIL_INBOX_ID = "reset@agentmail.to";
+
+    await emailService.verifyEmailConnection();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.agentmail.to/v0/inboxes/reset%40agentmail.to",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer agentmail_test_api_key" },
+      })
+    );
+    expect(createTransportMock).not.toHaveBeenCalled();
+  });
+
+  it("sends AgentMail email through the configured inbox", async () => {
+    process.env.AGENTMAIL_API_KEY = "agentmail_test_api_key";
+    process.env.AGENTMAIL_INBOX_ID = "reset@agentmail.to";
+    process.env.BREVO_API_KEY = "brevo_test_api_key";
+    const message = {
+      to: "person@example.test",
+      subject: "Test",
+      text: "Plain text",
+      html: "<p>HTML</p>",
+    };
+
+    await emailService.sendEmail(message);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.agentmail.to/v0/inboxes/reset%40agentmail.to/messages/send",
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          Authorization: "Bearer agentmail_test_api_key",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(message),
+      })
+    );
+    expect(createTransportMock).not.toHaveBeenCalled();
+  });
+
+  it("reports AgentMail verification failures without logging the API key", async () => {
+    process.env.AGENTMAIL_API_KEY = "agentmail_test_invalid_key";
+    process.env.AGENTMAIL_INBOX_ID = "reset@agentmail.to";
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(emailService.verifyEmailConnection()).rejects.toMatchObject({
+      code: "AGENTMAIL_VERIFY_FAILED",
+    });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "AgentMail API connection verification failed (HTTP 401)."
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("agentmail_test_invalid_key");
+    errorLog.mockRestore();
+  });
+
+  it("requires an inbox ID when using AgentMail", async () => {
+    process.env.AGENTMAIL_API_KEY = "agentmail_test_api_key";
+    delete process.env.AGENTMAIL_INBOX_ID;
+
+    await expect(
+      emailService.sendEmail({
+        to: "person@example.test",
+        subject: "Test",
+        text: "Plain text",
+        html: "<p>HTML</p>",
+      })
+    ).rejects.toMatchObject({ code: "AGENTMAIL_INBOX_ID_MISSING" });
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("sends Brevo email through its HTTPS API", async () => {

@@ -54,16 +54,22 @@ MongoDB keeps account credentials in `users`, public profile details in
 On startup, existing profile fields are copied from `users` into `profiles`
 before the legacy fields are removed.
 
-Password reset supports Brevo's email API and generic SMTP providers. To use
-Brevo, set `BREVO_API_KEY` and `SMTP_FROM` in `.env.development` (or your
-backend deployment environment). The sender address must be verified in
-Brevo. When `BREVO_API_KEY` is set, the backend sends through Brevo's HTTPS
-API; SMTP settings are ignored. The API key is not an SMTP password; if using
-Brevo's SMTP relay instead, use the SMTP credentials supplied by Brevo.
+Password reset supports AgentMail, Brevo's email API, and generic SMTP
+providers. To use AgentMail, set `AGENTMAIL_API_KEY` and
+`AGENTMAIL_INBOX_ID` in `.env.development` (or your backend deployment
+environment). The inbox ID is the sending inbox address/ID shown in AgentMail.
+AgentMail sends through its HTTPS API, so Render SMTP port restrictions do not
+apply. The AgentMail API key is not an SMTP password or a Brevo API key.
 
-Without `BREVO_API_KEY`, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
-`SMTP_USER`, `SMTP_PASS`, and optionally `SMTP_FROM`. For Gmail, use a Google
-16-character Google App Password, not your normal account password (remove
+AgentMail takes precedence when its API key is set. Otherwise, to use Brevo,
+set `BREVO_API_KEY` and `SMTP_FROM`; the sender address must be verified in
+Brevo. Brevo sends through its HTTPS API and ignores SMTP settings. Without
+either API key, the backend uses generic SMTP settings.
+
+Without `AGENTMAIL_API_KEY` or `BREVO_API_KEY`, configure `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and optionally
+`SMTP_FROM`. For Gmail, use a Google 16-character Google App Password, not
+your normal account password (remove
 spaces if you paste Google's grouped display). Port `587` uses STARTTLS and
 port `465` uses secure TLS. `SMTP_PASSWORD` is still accepted as a legacy alias
 for `SMTP_PASS`; when `SMTP_FROM` is blank, `SMTP_USER` is used as the sender.
@@ -171,8 +177,9 @@ provider (do not commit a production `.env` file):
 | `MONGO_URI` | Production MongoDB connection string |
 | `JWT_SECRET` | A unique random secret of at least 32 characters |
 | `CLIENT_URL` | Exact deployed frontend origin, e.g. `https://your-app.vercel.app` |
-| `BREVO_API_KEY` | Optional Brevo API key; when set, email is sent through the Brevo API |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Values supplied by your SMTP provider; ignored when `BREVO_API_KEY` is set |
+| `AGENTMAIL_API_KEY`, `AGENTMAIL_INBOX_ID` | AgentMail API key and sending inbox; when set, email is sent through AgentMail's HTTPS API |
+| `BREVO_API_KEY` | Optional Brevo API key; used when AgentMail is not configured |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` | Values supplied by your SMTP provider; ignored when either email API key is set |
 | `SMTP_USER`, `SMTP_PASS` | SMTP credentials; use a Gmail App Password for Gmail |
 | `SMTP_FROM` | Optional sender address approved by the provider |
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name used for signed media uploads |

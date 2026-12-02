@@ -12,6 +12,10 @@ export type EmailServiceErrorCode =
   | "SMTP_TLS_MODE_INVALID"
   | "SMTP_VERIFY_FAILED"
   | "SMTP_SEND_FAILED"
+  | "AGENTMAIL_API_KEY_MISSING"
+  | "AGENTMAIL_INBOX_ID_MISSING"
+  | "AGENTMAIL_VERIFY_FAILED"
+  | "AGENTMAIL_SEND_FAILED"
   | "BREVO_VERIFY_FAILED"
   | "BREVO_SEND_FAILED"
   | "EMAIL_UNKNOWN_ERROR";
@@ -48,8 +52,15 @@ interface BrevoSettings {
   settingsHash: string;
 }
 
+interface AgentMailSettings {
+  apiKey: string;
+  inboxId: string;
+  settingsHash: string;
+}
+
 type MailTransporter = ReturnType<typeof nodemailer.createTransport>;
 
+const AGENTMAIL_API_URL = "https://api.agentmail.to/v0";
 const BREVO_API_URL = "https://api.brevo.com/v3";
 const EMAIL_REQUEST_TIMEOUT_MS = 10_000;
 let cachedTransporter: MailTransporter | undefined;
@@ -67,8 +78,44 @@ class BrevoApiError extends Error {
   }
 }
 
+class AgentMailApiError extends Error {
+  constructor(
+    public readonly status: number
+  ) {
+    super(`AgentMail API returned HTTP ${status}.`);
+    this.name = "AgentMailApiError";
+  }
+}
+
+const hasAgentMailApiKey = (): boolean =>
+  Boolean(process.env.AGENTMAIL_API_KEY?.trim());
+
 const hasBrevoApiKey = (): boolean =>
   Boolean(process.env.BREVO_API_KEY?.trim());
+
+const getAgentMailSettings = (): AgentMailSettings => {
+  const apiKey = process.env.AGENTMAIL_API_KEY?.trim();
+  if (!apiKey) {
+    throw new EmailServiceError(
+      "AGENTMAIL_API_KEY_MISSING",
+      "AGENTMAIL_API_KEY is missing."
+    );
+  }
+
+  const inboxId = process.env.AGENTMAIL_INBOX_ID?.trim();
+  if (!inboxId) {
+    throw new EmailServiceError(
+      "AGENTMAIL_INBOX_ID_MISSING",
+      "AGENTMAIL_INBOX_ID is missing."
+    );
+  }
+
+  const settingsHash = createHash("sha256")
+    .update(["agentmail", apiKey, inboxId].join("\0"))
+    .digest("hex");
+
+  return { apiKey, inboxId, settingsHash };
+};
 
 const getBrevoSettings = (): BrevoSettings => {
   const apiKey = process.env.BREVO_API_KEY?.trim();
@@ -109,6 +156,9 @@ const parseSender = (from: string): { email: string; name?: string } => {
 
 const getBrevoApiError = (response: Response): BrevoApiError =>
   new BrevoApiError(response.status);
+
+const getAgentMailApiError = (response: Response): AgentMailApiError =>
+  new AgentMailApiError(response.status);
 
 const getSmtpSettings = (): SmtpSettings => {
   const host = process.env.SMTP_HOST?.trim();
@@ -226,6 +276,11 @@ const getBrevoErrorDetails = (error: unknown): string =>
     ? `HTTP ${error.status}`
     : getSafeTransportErrorDetails(error);
 
+const getAgentMailErrorDetails = (error: unknown): string =>
+  error instanceof AgentMailApiError
+    ? `HTTP ${error.status}`
+    : getSafeTransportErrorDetails(error);
+
 const getSafeTransportErrorCode = (error: unknown): string => {
   if (typeof error !== "object" || error === null || !("code" in error)) {
     return "UNKNOWN";
@@ -278,6 +333,42 @@ export const getEmailServiceErrorCode = (
 
 export const emailService = {
   async verifyEmailConnection(): Promise<void> {
+    if (hasAgentMailApiKey()) {
+      const { apiKey, inboxId, settingsHash } = getAgentMailSettings();
+      if (
+        verifiedSettingsHash === settingsHash &&
+        Date.now() - verifiedAt < VERIFICATION_CACHE_MS
+      ) {
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${AGENTMAIL_API_URL}/inboxes/${encodeURIComponent(inboxId)}`,
+          {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
+          }
+        );
+        if (!response.ok) {
+          throw getAgentMailApiError(response);
+        }
+        verifiedSettingsHash = settingsHash;
+        verifiedAt = Date.now();
+      } catch (error) {
+        verifiedSettingsHash = undefined;
+        verifiedAt = 0;
+        console.error(
+          `AgentMail API connection verification failed (${getAgentMailErrorDetails(error)}).`
+        );
+        throw new EmailServiceError(
+          "AGENTMAIL_VERIFY_FAILED",
+          "Unable to verify the AgentMail email connection."
+        );
+      }
+      return;
+    }
+
     if (hasBrevoApiKey()) {
       const { apiKey, settingsHash } = getBrevoSettings();
       if (
@@ -337,6 +428,41 @@ export const emailService = {
   },
 
   async sendEmail(message: EmailMessage): Promise<void> {
+    if (hasAgentMailApiKey()) {
+      const { apiKey, inboxId } = getAgentMailSettings();
+      try {
+        const response = await fetch(
+          `${AGENTMAIL_API_URL}/inboxes/${encodeURIComponent(inboxId)}/messages/send`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              to: message.to,
+              subject: message.subject,
+              text: message.text,
+              html: message.html,
+            }),
+            signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
+          }
+        );
+        if (!response.ok) {
+          throw getAgentMailApiError(response);
+        }
+      } catch (error) {
+        console.error(
+          `AgentMail email delivery failed (${getAgentMailErrorDetails(error)}).`
+        );
+        throw new EmailServiceError(
+          "AGENTMAIL_SEND_FAILED",
+          "Unable to send the email."
+        );
+      }
+      return;
+    }
+
     if (hasBrevoApiKey()) {
       const { apiKey, from } = getBrevoSettings();
       try {
