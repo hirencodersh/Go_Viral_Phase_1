@@ -25,6 +25,7 @@ const stories = [
 export function DashboardPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const canCreatePosts = user?.roles.includes("creator") ?? false;
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -129,14 +130,16 @@ export function DashboardPage() {
               <FiCompass aria-hidden="true" />
               <span>Explore</span>
             </Link>
-            <button
-              className="nav-item"
-              type="button"
-              onClick={() => setCreatePostOpen(true)}
-            >
-              <FiPlusSquare aria-hidden="true" />
-              <span>Create post</span>
-            </button>
+            {canCreatePosts && (
+              <button
+                className="nav-item"
+                type="button"
+                onClick={() => setCreatePostOpen(true)}
+              >
+                <FiPlusSquare aria-hidden="true" />
+                <span>Create post</span>
+              </button>
+            )}
             <button className="nav-item" type="button" disabled title="Coming soon">
               <FiHeart aria-hidden="true" />
               <span>Activity</span>
@@ -149,15 +152,21 @@ export function DashboardPage() {
             <div>
               <span className="eyebrow">Your space, your pace</span>
               <h1>Good to see you, {user?.fullName.split(" ")[0]}.</h1>
-              <p>Share a photo or video with the Socially community.</p>
-              <button
-                className="button button-primary dashboard-create-button"
-                type="button"
-                onClick={() => setCreatePostOpen(true)}
-              >
-                <FiPlusSquare aria-hidden="true" />
-                Create a post
-              </button>
+              <p>
+                {canCreatePosts
+                  ? "Share a photo or video with the Socially community."
+                  : "Discover photos and videos from the Socially community."}
+              </p>
+              {canCreatePosts && (
+                <button
+                  className="button button-primary dashboard-create-button"
+                  type="button"
+                  onClick={() => setCreatePostOpen(true)}
+                >
+                  <FiPlusSquare aria-hidden="true" />
+                  Create a post
+                </button>
+              )}
             </div>
             <span className="welcome-decoration" aria-hidden="true">
               ✳
@@ -221,14 +230,20 @@ export function DashboardPage() {
                   <FiHeart aria-hidden="true" />
                 </span>
                 <h3>Your feed is ready</h3>
-                <p>Be the first to share a photo or video with the community.</p>
-                <button
-                  className="button button-secondary"
-                  type="button"
-                  onClick={() => setCreatePostOpen(true)}
-                >
-                  Create your first post
-                </button>
+                <p>
+                  {canCreatePosts
+                    ? "Be the first to share a photo or video with the community."
+                    : "Check back soon for posts from creators."}
+                </p>
+                {canCreatePosts && (
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    onClick={() => setCreatePostOpen(true)}
+                  >
+                    Create your first post
+                  </button>
+                )}
               </div>
             )}
             {!postsLoading && posts.length > 0 && (
@@ -239,7 +254,7 @@ export function DashboardPage() {
           </section>
         </main>
       </div>
-      {createPostOpen && (
+      {canCreatePosts && createPostOpen && (
         <CreatePostModal
           onClose={() => setCreatePostOpen(false)}
           onCreated={handlePostCreated}

@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { Profile } from "../models/Profile";
+import { Profile, normalizeUserRoles } from "../models/Profile";
 import { User } from "../models/User";
 import { getJwtSecret } from "../config/env";
 import { AppError } from "../utils/AppError";
@@ -35,7 +35,7 @@ const toPublicUser = (
   email: user.email,
   profilePhoto: profile.profilePhoto || "",
   bio: profile.bio || "",
-  roles: profile.roles?.length ? profile.roles : ["fan"],
+  roles: normalizeUserRoles(profile.roles),
 });
 
 const createToken = (userId: string, rememberMe: boolean, dateOfBirth?: Date | string): string => {

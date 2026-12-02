@@ -6,6 +6,7 @@ import {
   createUploadSignature,
   verifyUploadedAsset,
 } from "../src/services/cloudinary.service";
+import { Profile } from "../src/models/Profile";
 
 jest.mock("../src/services/post.service", () => ({
   postService: {
@@ -20,7 +21,14 @@ jest.mock("../src/services/cloudinary.service", () => ({
   verifyUploadedAsset: jest.fn(),
 }));
 
+jest.mock("../src/models/Profile", () => ({
+  Profile: {
+    findOne: jest.fn(),
+  },
+}));
+
 const service = jest.mocked(postService);
+const findProfileMock = Profile.findOne as jest.Mock;
 const cloudinaryService = jest.mocked({
   createUploadSignature,
   verifyUploadedAsset,
@@ -70,6 +78,9 @@ describe("Posts API", () => {
     cloudinaryService.verifyUploadedAsset.mockImplementation(
       async (_userId, _purpose, _publicId, secureUrl) => secureUrl
     );
+    findProfileMock.mockReturnValue({
+      select: jest.fn().mockResolvedValue({ roles: ["creator"] }),
+    });
   });
 
   it("requires authentication for the feeds and media endpoints", async () => {
@@ -163,6 +174,25 @@ describe("Posts API", () => {
         mediaUrl,
       })
     );
+  });
+
+  it("prevents fan accounts from creating posts", async () => {
+    findProfileMock.mockReturnValue({
+      select: jest.fn().mockResolvedValue({ roles: ["fan"] }),
+    });
+
+    const response = await request(app)
+      .post("/api/posts")
+      .set("Cookie", authorizationCookie())
+      .send({
+        title: "Fan post",
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
+      });
+
+    expect(response.status).toBe(403);
+    expect(service.createPost).not.toHaveBeenCalled();
   });
 
   it("creates a video post and returns persisted posts in the feed", async () => {

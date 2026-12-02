@@ -59,11 +59,51 @@ let verifiedAt = 0;
 const VERIFICATION_CACHE_MS = 60 * 1000;
 
 class ResendApiError extends Error {
-  constructor(public readonly status: number) {
+  constructor(
+    public readonly status: number,
+    public readonly providerMessage?: string
+  ) {
     super(`Resend API returned HTTP ${status}.`);
     this.name = "ResendApiError";
   }
 }
+
+const getSafeResendMessage = (body: unknown): string | undefined => {
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("message" in body) ||
+    typeof body.message !== "string"
+  ) {
+    return undefined;
+  }
+
+  const message = body.message
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[address]")
+    .replace(/\bre_[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
+    .replace(/\bhttps?:\/\/\S+/gi, "[url]")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  return message || undefined;
+};
+
+const getResendApiError = async (
+  response: Response
+): Promise<ResendApiError> => {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return new ResendApiError(response.status);
+  }
+
+  return new ResendApiError(
+    response.status,
+    getSafeResendMessage(body)
+  );
+};
 
 const hasResendApiKey = (): boolean =>
   Boolean(process.env.RESEND_API_KEY?.trim());
@@ -205,7 +245,12 @@ const getTransport = (): {
 
 const getResendErrorDetails = (error: unknown): string =>
   error instanceof ResendApiError
-    ? `HTTP ${error.status}`
+    ? [
+        `HTTP ${error.status}`,
+        error.providerMessage ? `provider=${error.providerMessage}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(", ")
     : getSafeTransportErrorDetails(error);
 
 const getSafeTransportErrorCode = (error: unknown): string => {
@@ -275,7 +320,7 @@ export const emailService = {
           signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
         });
         if (!response.ok) {
-          throw new ResendApiError(response.status);
+          throw await getResendApiError(response);
         }
         verifiedSettingsHash = settingsHash;
         verifiedAt = Date.now();
@@ -332,7 +377,7 @@ export const emailService = {
           signal: AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
         });
         if (!response.ok) {
-          throw new ResendApiError(response.status);
+          throw await getResendApiError(response);
         }
       } catch (error) {
         console.error(

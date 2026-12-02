@@ -197,6 +197,36 @@ describe("Reusable email service", () => {
     errorLog.mockRestore();
   });
 
+  it("logs a sanitized Resend rejection reason", async () => {
+    process.env.RESEND_API_KEY = "re_test_send_failure";
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          message:
+            "Domain example.test is not verified for person@example.test; key re_test_send_failure",
+        }),
+        { status: 403 }
+      )
+    );
+    const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(
+      emailService.sendEmail({
+        to: "person@example.test",
+        subject: "Test",
+        text: "Plain text",
+        html: "<p>HTML</p>",
+      })
+    ).rejects.toMatchObject({ code: "RESEND_SEND_FAILED" });
+
+    expect(errorLog).toHaveBeenCalledWith(
+      "Resend email delivery failed (HTTP 403, provider=Domain example.test is not verified for [address]; key [redacted])."
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("person@example.test");
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain("re_test_send_failure");
+    errorLog.mockRestore();
+  });
+
   it("requires a configured sender address when using Resend", async () => {
     process.env.RESEND_API_KEY = "re_test_api_key";
     delete process.env.SMTP_FROM;

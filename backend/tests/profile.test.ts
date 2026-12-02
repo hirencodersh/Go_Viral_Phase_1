@@ -6,6 +6,7 @@ import {
   createUploadSignature,
   verifyUploadedAsset,
 } from "../src/services/cloudinary.service";
+import { Profile } from "../src/models/Profile";
 
 jest.mock("../src/services/profile.service", () => ({
   profileService: {
@@ -21,7 +22,14 @@ jest.mock("../src/services/cloudinary.service", () => ({
   verifyUploadedAsset: jest.fn(),
 }));
 
+jest.mock("../src/models/Profile", () => ({
+  Profile: {
+    findOne: jest.fn(),
+  },
+}));
+
 const service = jest.mocked(profileService);
+const findProfileMock = Profile.findOne as jest.Mock;
 const cloudinaryService = jest.mocked({
   createUploadSignature,
   verifyUploadedAsset,
@@ -47,6 +55,9 @@ describe("User profile and role API", () => {
     process.env.JWT_SECRET = secret;
     jest.clearAllMocks();
     cloudinaryService.verifyUploadedAsset.mockResolvedValue(mediaUrl);
+    findProfileMock.mockReturnValue({
+      select: jest.fn().mockResolvedValue(profile),
+    });
   });
 
   const cookie = () =>
@@ -86,18 +97,30 @@ describe("User profile and role API", () => {
     expect(response.body.data).toEqual(updated);
   });
 
-  it("allows fan and creator together", async () => {
-    const updated = { ...profile, roles: ["fan", "creator"] as ("fan" | "creator")[] };
+  it("updates to exactly one account type", async () => {
+    const updated = { ...profile, roles: ["creator"] as ("fan" | "creator")[] };
     service.updateRoles.mockResolvedValue(updated);
     const response = await request(app)
       .patch("/api/users/roles")
       .set("Cookie", cookie())
-      .send({ roles: ["fan", "creator"] });
+      .send({ roles: ["creator"] });
     expect(response.status).toBe(200);
-    expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["fan", "creator"]);
+    expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["creator"]);
+  });
+
+  it("rejects selecting both account types", async () => {
+    const response = await request(app)
+      .patch("/api/users/roles")
+      .set("Cookie", cookie())
+      .send({ roles: ["fan", "creator"] });
+    expect(response.status).toBe(400);
+    expect(service.updateRoles).not.toHaveBeenCalled();
   });
 
   it("creates an authenticated upload signature for the requested purpose", async () => {
+    findProfileMock.mockReturnValue({
+      select: jest.fn().mockResolvedValue({ roles: ["creator"] }),
+    });
     cloudinaryService.createUploadSignature.mockReturnValue({
       cloudName: "test-cloud",
       apiKey: "test-key",
@@ -125,6 +148,24 @@ describe("User profile and role API", () => {
       profile._id,
       "post-image"
     );
+  });
+
+  it("allows fans to sign profile photos but not post media", async () => {
+    findProfileMock.mockReturnValue({
+      select: jest.fn().mockResolvedValue(profile),
+    });
+
+    const postSignature = await request(app)
+      .post("/api/uploads/signature")
+      .set("Cookie", cookie())
+      .send({ purpose: "post-image" });
+    const photoSignature = await request(app)
+      .post("/api/uploads/signature")
+      .set("Cookie", cookie())
+      .send({ purpose: "profile-photo" });
+
+    expect(postSignature.status).toBe(403);
+    expect(photoSignature.status).toBe(200);
   });
 
   it("validates Cloudinary profile photos before saving their URL", async () => {

@@ -1,4 +1,8 @@
-import { Profile, type UserRole } from "../models/Profile";
+import {
+  Profile,
+  normalizeUserRoles,
+  type UserRole,
+} from "../models/Profile";
 import { User } from "../models/User";
 import { AppError } from "../utils/AppError";
 
@@ -33,7 +37,7 @@ const toProfile = (
   email: user.email,
   profilePhoto: profile.profilePhoto || "",
   bio: profile.bio || "",
-  roles: profile.roles?.length ? profile.roles : ["fan"],
+  roles: normalizeUserRoles(profile.roles),
 });
 
 export const profileService = {

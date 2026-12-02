@@ -5,12 +5,13 @@ import {
   getPosts,
 } from "../controllers/post.controller";
 import { authenticate } from "../middleware/authenticate";
+import { requireCreator } from "../middleware/requireCreator";
 
 const router = Router();
 
 router.use(authenticate);
 router.get("/explore", getExplorePosts);
 router.get("/", getPosts);
-router.post("/", createPost);
+router.post("/", requireCreator, createPost);
 
 export default router;
