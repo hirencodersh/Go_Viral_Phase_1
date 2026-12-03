@@ -81,6 +81,16 @@ export function ExplorePage() {
     setRetryCount((count) => count + 1);
   };
 
+  const handlePostUpdated = (updatedPost: Post) => {
+    setPosts((current) =>
+      current.map((post) => post.id === updatedPost.id ? updatedPost : post)
+    );
+  };
+
+  const handlePostDeleted = (postId: string) => {
+    setPosts((current) => current.filter((post) => post.id !== postId));
+  };
+
   return (
     <div className="dashboard-shell">
       <header className="dashboard-header">
@@ -193,7 +203,14 @@ export function ExplorePage() {
 
             {posts.length > 0 && (
               <div className="posts-list">
-                {posts.map((post) => <PostCard key={post.id} post={post} />)}
+                {posts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    onUpdated={handlePostUpdated}
+                    onDeleted={handlePostDeleted}
+                  />
+                ))}
               </div>
             )}
 

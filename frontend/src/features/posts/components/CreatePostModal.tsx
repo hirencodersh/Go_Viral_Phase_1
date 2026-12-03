@@ -1,5 +1,10 @@
 import { useEffect, useState, type FormEvent, type ChangeEvent } from "react";
-import { postsApi, type Post } from "../posts.api";
+import {
+  POST_CAPTION_MAX_LENGTH,
+  POST_TITLE_MAX_LENGTH,
+  postsApi,
+  type Post,
+} from "../posts.api";
 import { getApiErrorMessage } from "../../auth/auth.api";
 
 const MAX_MEDIA_SIZE = 50 * 1024 * 1024;
@@ -22,6 +27,8 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [previewUrl, setPreviewUrl] = useState("");
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [captionError, setCaptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -57,6 +64,32 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setPreviewUrl(URL.createObjectURL(selected));
   };
 
+  const handleTitleChange = (value: string) => {
+    if (value.length > POST_TITLE_MAX_LENGTH) {
+      setTitle(value.slice(0, POST_TITLE_MAX_LENGTH));
+      setTitleError(
+        `Title is limited to ${POST_TITLE_MAX_LENGTH} characters. Extra characters were removed.`
+      );
+      return;
+    }
+
+    setTitle(value);
+    setTitleError(null);
+  };
+
+  const handleCaptionChange = (value: string) => {
+    if (value.length > POST_CAPTION_MAX_LENGTH) {
+      setCaption(value.slice(0, POST_CAPTION_MAX_LENGTH));
+      setCaptionError(
+        `Caption is limited to ${POST_CAPTION_MAX_LENGTH} characters. Extra characters were removed.`
+      );
+      return;
+    }
+
+    setCaption(value);
+    setCaptionError(null);
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
@@ -66,6 +99,14 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     }
     if (!title.trim()) {
       setError("Add a title for your post.");
+      return;
+    }
+    if (title.length > POST_TITLE_MAX_LENGTH) {
+      setTitleError(`Title cannot exceed ${POST_TITLE_MAX_LENGTH} characters.`);
+      return;
+    }
+    if (caption.length > POST_CAPTION_MAX_LENGTH) {
+      setCaptionError(`Caption cannot exceed ${POST_CAPTION_MAX_LENGTH} characters.`);
       return;
     }
 
@@ -147,13 +188,21 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             <input
               className="field-control"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              maxLength={120}
+              onChange={(event) => handleTitleChange(event.target.value)}
               placeholder="Give your post a title"
               required
               disabled={isSubmitting}
+              aria-invalid={Boolean(titleError)}
+              aria-describedby={titleError ? "post-title-error" : "post-title-counter"}
             />
-            <span className="create-post-counter">{title.length}/120</span>
+            {titleError && (
+              <span className="field-error" id="post-title-error" role="alert">
+                {titleError}
+              </span>
+            )}
+            <span className="create-post-counter" id="post-title-counter">
+              {title.length}/{POST_TITLE_MAX_LENGTH}
+            </span>
           </label>
 
           <label className="field-group">
@@ -161,12 +210,20 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             <textarea
               className="field-control create-post-caption"
               value={caption}
-              onChange={(event) => setCaption(event.target.value)}
-              maxLength={1000}
+              onChange={(event) => handleCaptionChange(event.target.value)}
               placeholder="Tell people about your photo or video"
               disabled={isSubmitting}
+              aria-invalid={Boolean(captionError)}
+              aria-describedby={captionError ? "post-caption-error" : "post-caption-counter"}
             />
-            <span className="create-post-counter">{caption.length}/1000</span>
+            {captionError && (
+              <span className="field-error" id="post-caption-error" role="alert">
+                {captionError}
+              </span>
+            )}
+            <span className="create-post-counter" id="post-caption-counter">
+              {caption.length}/{POST_CAPTION_MAX_LENGTH}
+            </span>
           </label>
 
           {error && (

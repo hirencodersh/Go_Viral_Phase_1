@@ -5,10 +5,14 @@ import { postService } from "../src/services/post.service";
 jest.mock("../src/models/Post", () => ({
   Post: {
     find: jest.fn(),
+    findOneAndUpdate: jest.fn(),
+    findOneAndDelete: jest.fn(),
   },
 }));
 
 const findPosts = jest.mocked(Post.find);
+const findOneAndUpdate = jest.mocked(Post.findOneAndUpdate);
+const findOneAndDelete = jest.mocked(Post.findOneAndDelete);
 const authorId = "507f1f77bcf86cd799439011";
 
 const makeRecord = (id: string, createdAt: string) => ({
@@ -39,6 +43,8 @@ const mockFindResult = (records: ReturnType<typeof makeRecord>[]) => {
 describe("postService.getExploreFeed", () => {
   beforeEach(() => {
     findPosts.mockReset();
+    findOneAndUpdate.mockReset();
+    findOneAndDelete.mockReset();
   });
 
   it("uses a stable newest-first cursor and returns another page when available", async () => {
@@ -91,5 +97,62 @@ describe("postService.getExploreFeed", () => {
       .toMatchObject({ statusCode: 400, message: "Invalid post feed cursor" });
 
     expect(findPosts).not.toHaveBeenCalled();
+  });
+
+  it("updates only a post owned by the requesting author", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const updatedRecord = {
+      ...makeRecord(postId, "2026-11-26T06:00:00.000Z"),
+      title: "Updated title",
+      caption: "Updated caption",
+    };
+    const populate = jest.fn().mockResolvedValue(updatedRecord);
+    findOneAndUpdate.mockReturnValue({ populate } as never);
+
+    const post = await postService.updatePost(postId, authorId, {
+      title: "Updated title",
+      caption: "Updated caption",
+    });
+
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+      },
+      { $set: { title: "Updated title", caption: "Updated caption" } },
+      { new: true, runValidators: true }
+    );
+    expect(post).toMatchObject({
+      id: postId,
+      title: "Updated title",
+      caption: "Updated caption",
+    });
+  });
+
+  it("deletes only a post owned by the requesting author", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    findOneAndDelete.mockResolvedValue({} as never);
+
+    await expect(postService.deletePost(postId, authorId)).resolves.toBeUndefined();
+
+    expect(findOneAndDelete).toHaveBeenCalledWith({
+      _id: new Types.ObjectId(postId),
+      author: new Types.ObjectId(authorId),
+    });
+  });
+
+  it("rejects malformed post IDs before querying MongoDB", async () => {
+    await expect(postService.deletePost("invalid", authorId)).rejects
+      .toMatchObject({ statusCode: 400, message: "Invalid post ID" });
+
+    expect(findOneAndDelete).not.toHaveBeenCalled();
+  });
+
+  it("returns not found when a post is not owned by the requester", async () => {
+    findOneAndDelete.mockResolvedValue(null);
+
+    await expect(
+      postService.deletePost("607f1f77bcf86cd799439012", authorId)
+    ).rejects.toMatchObject({ statusCode: 404, message: "Post not found" });
   });
 });

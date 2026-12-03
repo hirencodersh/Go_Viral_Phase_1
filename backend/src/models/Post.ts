@@ -34,13 +34,13 @@ const postSchema = new Schema<PostRecord>(
       type: String,
       required: true,
       trim: true,
-      maxlength: 120,
+      maxlength: 100,
     },
     caption: {
       type: String,
       default: "",
       trim: true,
-      maxlength: 1000,
+      maxlength: 500,
     },
   },
   {

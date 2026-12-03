@@ -2,9 +2,14 @@ import { z } from "zod";
 import { uploadedAssetSchema } from "./media.validation";
 
 export const createPostSchema = uploadedAssetSchema.extend({
-  title: z.string().trim().min(1, "Title is required").max(120),
-  caption: z.string().trim().max(1000).default(""),
+  title: z.string().trim().min(1, "Title is required").max(100),
+  caption: z.string().trim().max(500).default(""),
   mediaType: z.enum(["image", "video"]),
+});
+
+export const updatePostSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(100),
+  caption: z.string().trim().max(500),
 });
 
 export const explorePostsQuerySchema = z.object({

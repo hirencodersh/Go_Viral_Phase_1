@@ -428,8 +428,8 @@ export const openApiDocument = {
                   mediaUrl: { type: "string", format: "uri" },
                   mediaPublicId: { type: "string" },
                   mediaType: { type: "string", enum: ["image", "video"] },
-                  title: { type: "string", minLength: 1, maxLength: 120 },
-                  caption: { type: "string", maxLength: 1000 },
+                  title: { type: "string", minLength: 1, maxLength: 100 },
+                  caption: { type: "string", maxLength: 500 },
                 },
               },
             },
@@ -446,6 +446,76 @@ export const openApiDocument = {
           },
           "400": { $ref: "#/components/responses/ValidationError" },
           "401": { $ref: "#/components/responses/UnauthorizedError" },
+        },
+      },
+    },
+    "/api/posts/{postId}": {
+      parameters: [
+        {
+          name: "postId",
+          in: "path",
+          required: true,
+          schema: { type: "string", pattern: "^[a-fA-F0-9]{24}$" },
+        },
+      ],
+      patch: {
+        tags: ["Posts"],
+        summary: "Edit a post",
+        description: "Updates the title and caption of a post owned by the authenticated user.",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["title", "caption"],
+                properties: {
+                  title: { type: "string", minLength: 1, maxLength: 100 },
+                  caption: { type: "string", maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Post updated",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/PostResponse" },
+              },
+            },
+          },
+          "400": { $ref: "#/components/responses/ValidationError" },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "404": { description: "Post not found" },
+        },
+      },
+      delete: {
+        tags: ["Posts"],
+        summary: "Delete a post",
+        description: "Deletes a post owned by the authenticated user.",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        responses: {
+          "200": {
+            description: "Post deleted",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "message", "data"],
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    message: { type: "string" },
+                    data: { type: "null" },
+                  },
+                },
+              },
+            },
+          },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "404": { description: "Post not found" },
         },
       },
     },
@@ -545,8 +615,8 @@ export const openApiDocument = {
         ],
         properties: {
           id: { type: "string" },
-          title: { type: "string", maxLength: 120 },
-          caption: { type: "string", maxLength: 1000 },
+          title: { type: "string", maxLength: 100 },
+          caption: { type: "string", maxLength: 500 },
           mediaUrl: { type: "string", format: "uri" },
           mediaType: { type: "string", enum: ["image", "video"] },
           createdAt: { type: "string", format: "date-time" },

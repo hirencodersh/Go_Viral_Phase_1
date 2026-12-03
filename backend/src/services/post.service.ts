@@ -12,6 +12,11 @@ interface CreatePostInput {
   caption: string;
 }
 
+interface UpdatePostInput {
+  title: string;
+  caption: string;
+}
+
 interface PopulatedAuthor {
   _id: Types.ObjectId;
   profile: {
@@ -100,6 +105,13 @@ const authorPopulation = {
   populate: { path: "profile", select: "username fullName profilePhoto" },
 };
 
+const getPostId = (postId: string): Types.ObjectId => {
+  if (!/^[a-f\d]{24}$/i.test(postId)) {
+    throw new AppError(400, "Invalid post ID");
+  }
+  return new Types.ObjectId(postId);
+};
+
 export const postService = {
   async createPost(input: CreatePostInput): Promise<PostEntry> {
     const post = await Post.create({
@@ -113,6 +125,30 @@ export const postService = {
       authorPopulation
     );
     return toPostEntry(populated);
+  },
+
+  async updatePost(
+    postId: string,
+    authorId: string,
+    input: UpdatePostInput
+  ): Promise<PostEntry> {
+    const post = await Post.findOneAndUpdate(
+      { _id: getPostId(postId), author: new Types.ObjectId(authorId) },
+      { $set: input },
+      { new: true, runValidators: true }
+    ).populate<{ author: PopulatedAuthor | null }>(authorPopulation);
+
+    if (!post) throw new AppError(404, "Post not found");
+    return toPostEntry(post);
+  },
+
+  async deletePost(postId: string, authorId: string): Promise<void> {
+    const post = await Post.findOneAndDelete({
+      _id: getPostId(postId),
+      author: new Types.ObjectId(authorId),
+    });
+
+    if (!post) throw new AppError(404, "Post not found");
   },
 
   async getFeed(): Promise<PostEntry[]> {

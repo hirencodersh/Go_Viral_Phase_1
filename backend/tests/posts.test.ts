@@ -11,6 +11,8 @@ import { Profile } from "../src/models/Profile";
 jest.mock("../src/services/post.service", () => ({
   postService: {
     createPost: jest.fn(),
+    updatePost: jest.fn(),
+    deletePost: jest.fn(),
     getFeed: jest.fn(),
     getExploreFeed: jest.fn(),
   },
@@ -70,9 +72,12 @@ describe("Posts API", () => {
     process.env.NODE_ENV = "test";
     process.env.JWT_SECRET = secret;
     service.createPost.mockReset();
+    service.updatePost.mockReset();
+    service.deletePost.mockReset();
     service.getFeed.mockReset();
     service.getExploreFeed.mockReset();
     service.createPost.mockImplementation(async (input) => makePost(input));
+    service.deletePost.mockResolvedValue(undefined);
     cloudinaryService.createUploadSignature.mockReset();
     cloudinaryService.verifyUploadedAsset.mockReset();
     cloudinaryService.verifyUploadedAsset.mockImplementation(
@@ -87,6 +92,12 @@ describe("Posts API", () => {
     const feed = await request(app).get("/api/posts");
     const explore = await request(app).get("/api/posts/explore");
     const upload = await request(app).post("/api/posts").send({});
+    const update = await request(app)
+      .patch("/api/posts/607f1f77bcf86cd799439012")
+      .send({ title: "Updated", caption: "" });
+    const deletion = await request(app).delete(
+      "/api/posts/607f1f77bcf86cd799439012"
+    );
     const signature = await request(app)
       .post("/api/uploads/signature")
       .send({ purpose: "post-image" });
@@ -94,8 +105,12 @@ describe("Posts API", () => {
     expect(feed.status).toBe(401);
     expect(explore.status).toBe(401);
     expect(upload.status).toBe(401);
+    expect(update.status).toBe(401);
+    expect(deletion.status).toBe(401);
     expect(signature.status).toBe(401);
     expect(service.createPost).not.toHaveBeenCalled();
+    expect(service.updatePost).not.toHaveBeenCalled();
+    expect(service.deletePost).not.toHaveBeenCalled();
   });
 
   it("returns cursor-paginated Explore posts from all users", async () => {
@@ -174,6 +189,88 @@ describe("Posts API", () => {
         mediaUrl,
       })
     );
+  });
+
+  it("rejects post titles and captions over their limits", async () => {
+    const response = await request(app)
+      .post("/api/posts")
+      .set("Cookie", authorizationCookie())
+      .send({
+        title: "t".repeat(101),
+        caption: "c".repeat(501),
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
+      });
+
+    expect(response.status).toBe(400);
+    expect(service.createPost).not.toHaveBeenCalled();
+    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+  });
+
+  it("accepts a title of 100 characters and caption of 500 characters", async () => {
+    const title = "t".repeat(100);
+    const caption = "c".repeat(500);
+    const response = await request(app)
+      .post("/api/posts")
+      .set("Cookie", authorizationCookie())
+      .send({
+        title,
+        caption,
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
+      });
+
+    expect(response.status).toBe(201);
+    expect(service.createPost).toHaveBeenCalledWith(
+      expect.objectContaining({ title, caption })
+    );
+  });
+
+  it("updates a post through the authenticated edit endpoint", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    service.updatePost.mockResolvedValue(
+      makePost({
+        authorId,
+        mediaUrl,
+        mediaType: "image",
+        title: "Updated title",
+        caption: "Updated caption",
+      })
+    );
+
+    const response = await request(app)
+      .patch(`/api/posts/${postId}`)
+      .set("Cookie", authorizationCookie())
+      .send({ title: "Updated title", caption: "Updated caption" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      title: "Updated title",
+      caption: "Updated caption",
+    });
+    expect(service.updatePost).toHaveBeenCalledWith(
+      postId,
+      authorId,
+      { title: "Updated title", caption: "Updated caption" }
+    );
+  });
+
+  it("deletes a post through the authenticated delete endpoint", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+
+    const response = await request(app)
+      .delete(`/api/posts/${postId}`)
+      .set("Cookie", authorizationCookie());
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      success: true,
+      message: "Post deleted successfully",
+      data: null,
+    });
+    expect(service.deletePost).toHaveBeenCalledWith(postId, authorId);
   });
 
   it("prevents fan accounts from creating posts", async () => {

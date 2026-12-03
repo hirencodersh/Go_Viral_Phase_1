@@ -6,6 +6,7 @@ import { verifyUploadedAsset } from "../services/cloudinary.service";
 import {
   createPostSchema,
   explorePostsQuerySchema,
+  updatePostSchema,
 } from "../validators/post.validation";
 
 const cloudinaryPurpose = {
@@ -90,5 +91,34 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     success: true,
     message: "Post published successfully",
     data: postForResponse(post, req),
+  });
+});
+
+export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+
+  const parsed = updatePostSchema.safeParse(req.body);
+  if (!parsed.success) throw parsed.error;
+
+  const post = await postService.updatePost(
+    req.params.postId,
+    req.auth.userId,
+    parsed.data
+  );
+  res.status(200).json({
+    success: true,
+    message: "Post updated successfully",
+    data: postForResponse(post, req),
+  });
+});
+
+export const deletePost: RequestHandler = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+
+  await postService.deletePost(req.params.postId, req.auth.userId);
+  res.status(200).json({
+    success: true,
+    message: "Post deleted successfully",
+    data: null,
   });
 });

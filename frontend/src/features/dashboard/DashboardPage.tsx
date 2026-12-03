@@ -76,6 +76,16 @@ export function DashboardPage() {
     setPostsError(null);
   };
 
+  const handlePostUpdated = (updatedPost: Post) => {
+    setPosts((current) =>
+      current.map((post) => post.id === updatedPost.id ? updatedPost : post)
+    );
+  };
+
+  const handlePostDeleted = (postId: string) => {
+    setPosts((current) => current.filter((post) => post.id !== postId));
+  };
+
   return (
     <div className="dashboard-shell">
       <header className="dashboard-header">
@@ -248,7 +258,14 @@ export function DashboardPage() {
             )}
             {!postsLoading && posts.length > 0 && (
               <div className="posts-list">
-                {posts.map((post) => <PostCard key={post.id} post={post} />)}
+                {posts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    onUpdated={handlePostUpdated}
+                    onDeleted={handlePostDeleted}
+                  />
+                ))}
               </div>
             )}
           </section>

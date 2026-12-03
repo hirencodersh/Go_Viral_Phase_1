@@ -1,6 +1,9 @@
 import { apiClient } from "../../services/apiClient";
 import { uploadMediaToCloudinary } from "../../services/cloudinaryUpload";
 
+export const POST_TITLE_MAX_LENGTH = 100;
+export const POST_CAPTION_MAX_LENGTH = 500;
+
 export interface PostAuthor {
   id: string;
   username: string;
@@ -72,5 +75,20 @@ export const postsApi = {
       }
     );
     return response.data.data;
+  },
+
+  async updatePost(
+    postId: string,
+    input: { title: string; caption: string }
+  ): Promise<Post> {
+    const response = await apiClient.patch<ApiEnvelope<Post>>(
+      `/posts/${encodeURIComponent(postId)}`,
+      input
+    );
+    return response.data.data;
+  },
+
+  async deletePost(postId: string): Promise<void> {
+    await apiClient.delete(`/posts/${encodeURIComponent(postId)}`);
   },
 };

@@ -32,6 +32,7 @@ describe("Health API", () => {
         "/api/users/profile/photo",
         "/api/uploads/signature",
         "/api/posts",
+        "/api/posts/{postId}",
         "/api/posts/explore",
       ])
     );
@@ -62,6 +63,14 @@ describe("Health API", () => {
         "application/json"
       ].schema.required
     ).toEqual(["mediaUrl", "mediaPublicId", "mediaType", "title"]);
+    expect(
+      response.body.paths["/api/posts"].post.requestBody.content[
+        "application/json"
+      ].schema.properties
+    ).toMatchObject({
+      title: { maxLength: 100 },
+      caption: { maxLength: 500 },
+    });
     expect(response.body.components.schemas.Post.properties.mediaType.enum).toEqual(
       ["image", "video"]
     );
