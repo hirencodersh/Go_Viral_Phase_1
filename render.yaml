@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: social-media-platform
+    name: go-viral-phase-1
     runtime: node
     plan: free
     region: singapore
@@ -17,9 +17,9 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_URL
-        value: https://social-media-platform.onrender.com
+        value: https://go-viral-phase-1.onrender.com
       - key: PUBLIC_API_URL
-        value: https://social-media-platform.onrender.com
+        value: https://go-viral-phase-1.onrender.com
       - key: AGENTMAIL_API_KEY
         sync: false
       - key: AGENTMAIL_INBOX_ID

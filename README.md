@@ -124,10 +124,10 @@ Cloudinary variables when creating the Render service.
    and `PUBLIC_API_URL` to that exact `https://` URL, then redeploy.
 
 After deployment, the app URL is
-`https://social-media-platform.onrender.com` if that service name is
-available. Render may require a different unique service name; use the URL
-shown in its Dashboard and set both URL variables to match. The API health
-check is at `/api/health`, and Swagger UI is at `/api-docs`.
+`https://go-viral-phase-1.onrender.com` if that service name is available.
+Render may require a different unique service name; use the URL shown in its
+Dashboard and set both URL variables to match. The API health check is at
+`/api/health`, and Swagger UI is at `/api-docs`.
 
 For production, provide `NODE_ENV=production`, `MONGO_URI`, a generated
 `JWT_SECRET` of at least 32 characters, and the exact `CLIENT_URL`. Keep the
