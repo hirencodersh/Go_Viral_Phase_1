@@ -33,6 +33,7 @@ export function RegisterPage() {
       termsAccepted: false,
     },
   });
+  const fullNameField = register("fullName");
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
@@ -71,7 +72,25 @@ export function RegisterPage() {
             placeholder="Your name"
             minLength={2}
             maxLength={80}
-            {...register("fullName")}
+            {...fullNameField}
+            onChange={(event) => {
+              const input = event.currentTarget;
+              const cursorPosition = input.selectionStart ?? input.value.length;
+              const sanitizedBeforeCursor = input.value
+                .slice(0, cursorPosition)
+                .replace(/[^\p{L}\p{M} ]/gu, "");
+              const sanitizedValue = input.value.replace(/[^\p{L}\p{M} ]/gu, "");
+
+              if (sanitizedValue !== input.value) {
+                input.value = sanitizedValue;
+                input.setSelectionRange(
+                  sanitizedBeforeCursor.length,
+                  sanitizedBeforeCursor.length
+                );
+              }
+
+              void fullNameField.onChange(event);
+            }}
             error={errors.fullName?.message}
           />
           <TextInput

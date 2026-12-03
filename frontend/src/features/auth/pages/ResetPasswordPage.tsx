@@ -120,6 +120,7 @@ export function ResetPasswordPage() {
                 autoComplete="new-password"
                 placeholder="At least 8 characters"
                 maxLength={72}
+                showPasswordToggle
                 {...register("password")}
                 error={errors.password?.message}
               />
@@ -129,6 +130,7 @@ export function ResetPasswordPage() {
                 autoComplete="new-password"
                 placeholder="Enter your new password again"
                 maxLength={72}
+                showPasswordToggle
                 {...register("confirmPassword")}
                 error={errors.confirmPassword?.message}
               />

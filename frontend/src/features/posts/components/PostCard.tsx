@@ -34,7 +34,7 @@ export function PostCard({ post }: { post: Post }) {
 
       <div className="post-card-content">
         <h2>{post.title}</h2>
-        {post.caption && <p>{post.caption}</p>}
+        {post.caption && <p title={post.caption}>{post.caption}</p>}
       </div>
     </article>
   );

@@ -19,7 +19,15 @@ const dateOfBirthSchema = z
 
 export const registerSchema = z
   .object({
-    fullName: z.string().trim().min(2, "Enter your full name").max(80),
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "Enter your full name")
+      .max(80)
+      .regex(
+        /^\p{L}[\p{L}\p{M}]*(?: +\p{L}[\p{L}\p{M}]*)*$/u,
+        "Use letters and spaces only"
+      ),
     username: z
       .string()
       .trim()
