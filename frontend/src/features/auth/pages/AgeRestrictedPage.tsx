@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 export function AgeRestrictedPage() {
   return (
     <main className="age-restricted-page">
@@ -17,6 +19,9 @@ export function AgeRestrictedPage() {
             create an account or use platform features until you meet this age
             requirement.
           </p>
+          <Link className="button button-primary button-full" to="/login">
+            Back to login
+          </Link>
         </section>
       </div>
     </main>
