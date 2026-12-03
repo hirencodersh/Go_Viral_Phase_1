@@ -1,4 +1,10 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { AuthProvider } from "./features/auth/AuthContext";
 import { ForgotPasswordPage } from "./features/auth/pages/ForgotPasswordPage";
 import { LoginPage } from "./features/auth/pages/LoginPage";
@@ -12,6 +18,26 @@ import { GuestRoute } from "./routes/GuestRoute";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import NotFoundPage from "./pages/NotFoundPage";
 import { ToastViewport } from "./components/ui/ToastViewport";
+
+function IndexPageRedirect() {
+  const location = useLocation();
+  const hasResetToken = new URLSearchParams(location.search).has("token");
+
+  if (hasResetToken) {
+    return (
+      <Navigate
+        to={{
+          pathname: "/reset-password",
+          search: location.search,
+          hash: location.hash,
+        }}
+        replace
+      />
+    );
+  }
+
+  return <Navigate to="/" replace />;
+}
 
 function App() {
   return (
@@ -32,7 +58,7 @@ function App() {
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/profile" element={<ProfilePage />} />
           </Route>
-          <Route path="/index.html" element={<Navigate to="/" replace />} />
+          <Route path="/index.html" element={<IndexPageRedirect />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
