@@ -40,7 +40,7 @@ field-level `errors`.
 | `POST` | `/api/auth/logout` | Clear the session cookie |
 | `GET` | `/api/auth/me` | Return the authenticated user |
 | `GET` | `/api/posts` | Return the latest 50 posts |
-| `POST` | `/api/posts` | Publish an image or video with a title (100 chars) and caption (500 chars) |
+| `POST` | `/api/posts` | Publish an image or video with a required title (100 chars) and caption (500 chars) |
 | `PATCH` | `/api/posts/:postId` | Edit the title and caption of your post |
 | `DELETE` | `/api/posts/:postId` | Delete your post |
 | `GET` | `/api/posts/explore` | Explore all users' posts with cursor pagination |

@@ -208,6 +208,23 @@ describe("Posts API", () => {
     expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
   });
 
+  it("rejects an empty caption", async () => {
+    const response = await request(app)
+      .post("/api/posts")
+      .set("Cookie", authorizationCookie())
+      .send({
+        title: "A sunny day",
+        caption: "   ",
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
+      });
+
+    expect(response.status).toBe(400);
+    expect(service.createPost).not.toHaveBeenCalled();
+    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+  });
+
   it("accepts a title of 100 characters and caption of 500 characters", async () => {
     const title = "t".repeat(100);
     const caption = "c".repeat(500);
@@ -230,10 +247,13 @@ describe("Posts API", () => {
 
   it("updates a post through the authenticated edit endpoint", async () => {
     const postId = "607f1f77bcf86cd799439012";
+    const updatedMediaUrl =
+      "https://res.cloudinary.com/test-cloud/image/upload/posts/updated.png";
+    const updatedMediaPublicId = "a39b7050-12fa-4f4d-971f-a6caf2f2c2d0";
     service.updatePost.mockResolvedValue(
       makePost({
         authorId,
-        mediaUrl,
+        mediaUrl: updatedMediaUrl,
         mediaType: "image",
         title: "Updated title",
         caption: "Updated caption",
@@ -243,18 +263,51 @@ describe("Posts API", () => {
     const response = await request(app)
       .patch(`/api/posts/${postId}`)
       .set("Cookie", authorizationCookie())
-      .send({ title: "Updated title", caption: "Updated caption" });
+      .send({
+        title: "Updated title",
+        caption: "Updated caption",
+        mediaUrl: updatedMediaUrl,
+        mediaPublicId: updatedMediaPublicId,
+        mediaType: "image",
+      });
 
     expect(response.status).toBe(200);
     expect(response.body.data).toMatchObject({
       title: "Updated title",
       caption: "Updated caption",
+      mediaUrl: updatedMediaUrl,
     });
     expect(service.updatePost).toHaveBeenCalledWith(
       postId,
       authorId,
-      { title: "Updated title", caption: "Updated caption" }
+      {
+        title: "Updated title",
+        caption: "Updated caption",
+        mediaUrl: updatedMediaUrl,
+        mediaType: "image",
+      }
     );
+    expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
+      authorId,
+      "post-image",
+      updatedMediaPublicId,
+      updatedMediaUrl
+    );
+  });
+
+  it("rejects incomplete replacement media on post edits", async () => {
+    const response = await request(app)
+      .patch("/api/posts/607f1f77bcf86cd799439012")
+      .set("Cookie", authorizationCookie())
+      .send({
+        title: "Updated title",
+        caption: "Updated caption",
+        mediaUrl,
+      });
+
+    expect(response.status).toBe(400);
+    expect(service.updatePost).not.toHaveBeenCalled();
+    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
   });
 
   it("deletes a post through the authenticated delete endpoint", async () => {
@@ -298,7 +351,7 @@ describe("Posts API", () => {
       mediaUrl,
       mediaType: "video",
       title: "A short clip",
-      caption: "",
+      caption: "A quick video from the park",
     });
     service.createPost.mockImplementation(async (input) => {
       return { ...createdPost, mediaUrl: input.mediaUrl };
@@ -313,6 +366,7 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "video",
+        caption: "A quick video from the park",
       });
     const feed = await request(app)
       .get("/api/posts")

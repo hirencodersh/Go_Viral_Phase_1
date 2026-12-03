@@ -5,17 +5,8 @@ import {
   postsApi,
   type Post,
 } from "../posts.api";
+import { getPostMediaError, POST_MEDIA_ACCEPT } from "../postMedia";
 import { getApiErrorMessage } from "../../auth/auth.api";
-
-const MAX_MEDIA_SIZE = 50 * 1024 * 1024;
-const ACCEPTED_MEDIA_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "video/mp4",
-  "video/webm",
-  "video/quicktime",
-]);
 
 interface Props {
   onClose: () => void;
@@ -27,6 +18,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [previewUrl, setPreviewUrl] = useState("");
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,23 +32,17 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
 
   const handleMediaChange = (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0] ?? null;
-    setError(null);
+    setMediaError(null);
     if (!selected) {
       setMedia(null);
       setPreviewUrl("");
       return;
     }
-    if (!ACCEPTED_MEDIA_TYPES.has(selected.type)) {
+    const mediaError = getPostMediaError(selected);
+    if (mediaError) {
       setMedia(null);
       setPreviewUrl("");
-      setError("Choose a JPG, PNG, or WebP image, or an MP4, WebM, or MOV video.");
-      event.target.value = "";
-      return;
-    }
-    if (selected.size > MAX_MEDIA_SIZE) {
-      setMedia(null);
-      setPreviewUrl("");
-      setError("Media must be 50 MB or smaller.");
+      setMediaError(mediaError);
       event.target.value = "";
       return;
     }
@@ -93,22 +79,23 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    if (!media) {
-      setError("Choose a photo or video to upload.");
-      return;
-    }
-    if (!title.trim()) {
-      setError("Add a title for your post.");
-      return;
-    }
-    if (title.length > POST_TITLE_MAX_LENGTH) {
-      setTitleError(`Title cannot exceed ${POST_TITLE_MAX_LENGTH} characters.`);
-      return;
-    }
-    if (caption.length > POST_CAPTION_MAX_LENGTH) {
-      setCaptionError(`Caption cannot exceed ${POST_CAPTION_MAX_LENGTH} characters.`);
-      return;
-    }
+
+    const nextMediaError = media ? null : "Choose a photo or video to upload.";
+    const nextTitleError = !title.trim()
+      ? "Add a title for your post."
+      : title.length > POST_TITLE_MAX_LENGTH
+        ? `Title cannot exceed ${POST_TITLE_MAX_LENGTH} characters.`
+        : null;
+    const nextCaptionError = !caption.trim()
+      ? "Add a caption for your post."
+      : caption.length > POST_CAPTION_MAX_LENGTH
+        ? `Caption cannot exceed ${POST_CAPTION_MAX_LENGTH} characters.`
+        : null;
+    setMediaError(nextMediaError);
+    setTitleError(nextTitleError);
+    setCaptionError(nextCaptionError);
+
+    if (!media || nextTitleError || nextCaptionError) return;
 
     setIsSubmitting(true);
     setUploadProgress(0);
@@ -157,20 +144,27 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           </button>
         </header>
 
-        <form className="create-post-form" onSubmit={submit}>
+        <form className="create-post-form" onSubmit={submit} noValidate>
           <label className="field-group">
             <span className="field-label">Photo or video</span>
             <input
               className="field-control create-post-file"
               type="file"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+              accept={POST_MEDIA_ACCEPT}
               onChange={handleMediaChange}
+              required
               disabled={isSubmitting}
-              aria-describedby="post-media-help"
+              aria-invalid={Boolean(mediaError)}
+              aria-describedby={mediaError ? "post-media-error" : "post-media-help"}
             />
             <span className="create-post-help" id="post-media-help">
               JPG, PNG, WebP, MP4, WebM, or MOV · up to 50 MB
             </span>
+            {mediaError && (
+              <span className="field-error" id="post-media-error" role="alert">
+                {mediaError}
+              </span>
+            )}
           </label>
 
           {previewUrl && media && (
@@ -212,6 +206,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
               value={caption}
               onChange={(event) => handleCaptionChange(event.target.value)}
               placeholder="Tell people about your photo or video"
+              required
               disabled={isSubmitting}
               aria-invalid={Boolean(captionError)}
               aria-describedby={captionError ? "post-caption-error" : "post-caption-counter"}

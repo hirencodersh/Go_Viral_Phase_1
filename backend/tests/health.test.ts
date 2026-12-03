@@ -62,14 +62,20 @@ describe("Health API", () => {
       response.body.paths["/api/posts"].post.requestBody.content[
         "application/json"
       ].schema.required
-    ).toEqual(["mediaUrl", "mediaPublicId", "mediaType", "title"]);
+    ).toEqual([
+      "mediaUrl",
+      "mediaPublicId",
+      "mediaType",
+      "title",
+      "caption",
+    ]);
     expect(
       response.body.paths["/api/posts"].post.requestBody.content[
         "application/json"
       ].schema.properties
     ).toMatchObject({
       title: { maxLength: 100 },
-      caption: { maxLength: 500 },
+      caption: { minLength: 1, maxLength: 500 },
     });
     expect(response.body.components.schemas.Post.properties.mediaType.enum).toEqual(
       ["image", "video"]

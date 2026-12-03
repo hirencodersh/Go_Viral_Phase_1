@@ -100,10 +100,25 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
   const parsed = updatePostSchema.safeParse(req.body);
   if (!parsed.success) throw parsed.error;
 
+  const { mediaUrl, mediaPublicId, mediaType, title, caption } = parsed.data;
+  const input: Parameters<typeof postService.updatePost>[2] = {
+    title,
+    caption,
+  };
+  if (mediaUrl && mediaPublicId && mediaType) {
+    input.mediaUrl = await verifyUploadedAsset(
+      req.auth.userId,
+      cloudinaryPurpose[mediaType],
+      mediaPublicId,
+      mediaUrl
+    );
+    input.mediaType = mediaType;
+  }
+
   const post = await postService.updatePost(
     req.params.postId,
     req.auth.userId,
-    parsed.data
+    input
   );
   res.status(200).json({
     success: true,

@@ -79,11 +79,28 @@ export const postsApi = {
 
   async updatePost(
     postId: string,
-    input: { title: string; caption: string }
+    input: { title: string; caption: string; media?: File },
+    onProgress?: (progress: number) => void
   ): Promise<Post> {
+    const mediaType = input.media
+      ? input.media.type.startsWith("image/")
+        ? "image"
+        : "video"
+      : undefined;
+    const uploaded = input.media && mediaType
+      ? await uploadMediaToCloudinary(
+          input.media,
+          mediaType === "image" ? "post-image" : "post-video",
+          onProgress
+        )
+      : undefined;
     const response = await apiClient.patch<ApiEnvelope<Post>>(
       `/posts/${encodeURIComponent(postId)}`,
-      input
+      {
+        title: input.title,
+        caption: input.caption,
+        ...(uploaded && mediaType ? { ...uploaded, mediaType } : {}),
+      }
     );
     return response.data.data;
   },

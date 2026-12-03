@@ -15,6 +15,8 @@ interface CreatePostInput {
 interface UpdatePostInput {
   title: string;
   caption: string;
+  mediaUrl?: string;
+  mediaType?: PostMediaType;
 }
 
 interface PopulatedAuthor {

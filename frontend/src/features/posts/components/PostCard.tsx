@@ -16,17 +16,17 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
   const { user } = useAuth();
   const publishedAt = new Date(post.createdAt);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const canManagePost = user?.id === post.author.id;
 
   const handleDelete = async () => {
-    if (!window.confirm("Delete this post? This cannot be undone.")) return;
-
     setActionError(null);
     setIsDeleting(true);
     try {
       await postsApi.deletePost(post.id);
+      setIsDeleteConfirmOpen(false);
       onDeleted(post.id);
     } catch (error) {
       setActionError(getApiErrorMessage(error));
@@ -71,7 +71,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
               type="button"
               aria-label="Delete post"
               title="Delete post"
-              onClick={handleDelete}
+              onClick={() => setIsDeleteConfirmOpen(true)}
               disabled={isDeleting}
             >
               <FiTrash2 aria-hidden="true" />
@@ -90,11 +90,6 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
 
       <div className="post-card-content">
         <h2>{post.title}</h2>
-        {actionError && (
-          <div className="form-alert post-action-error" role="alert">
-            {actionError}
-          </div>
-        )}
         {post.caption && <p title={post.caption}>{post.caption}</p>}
       </div>
       {isEditOpen && (
@@ -103,6 +98,53 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           onClose={() => setIsEditOpen(false)}
           onUpdated={onUpdated}
         />
+      )}
+      {isDeleteConfirmOpen && (
+        <div
+          className="create-post-backdrop"
+          role="presentation"
+          onMouseDown={() => {
+            if (!isDeleting) setIsDeleteConfirmOpen(false);
+          }}
+        >
+          <section
+            className="delete-post-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-post-title"
+            aria-describedby="delete-post-description"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id="delete-post-title">Delete post?</h2>
+            <p id="delete-post-description">
+              This will permanently delete this {post.mediaType} post. This
+              action cannot be undone.
+            </p>
+            {actionError && (
+              <div className="form-alert" role="alert">
+                {actionError}
+              </div>
+            )}
+            <div className="create-post-actions">
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => setIsDeleteConfirmOpen(false)}
+                disabled={isDeleting}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-danger"
+                type="button"
+                onClick={handleDelete}
+                disabled={isDeleting}
+              >
+                {isDeleting ? "Deleting…" : "Delete post"}
+              </button>
+            </div>
+          </section>
+        </div>
       )}
     </article>
   );

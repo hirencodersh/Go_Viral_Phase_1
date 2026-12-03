@@ -423,13 +423,14 @@ export const openApiDocument = {
                   "mediaPublicId",
                   "mediaType",
                   "title",
+                  "caption",
                 ],
                 properties: {
                   mediaUrl: { type: "string", format: "uri" },
                   mediaPublicId: { type: "string" },
                   mediaType: { type: "string", enum: ["image", "video"] },
                   title: { type: "string", minLength: 1, maxLength: 100 },
-                  caption: { type: "string", maxLength: 500 },
+                  caption: { type: "string", minLength: 1, maxLength: 500 },
                 },
               },
             },
@@ -461,7 +462,8 @@ export const openApiDocument = {
       patch: {
         tags: ["Posts"],
         summary: "Edit a post",
-        description: "Updates the title and caption of a post owned by the authenticated user.",
+        description:
+          "Updates the title and caption of a post owned by the authenticated user. Include mediaUrl, mediaPublicId, and mediaType together to replace its media.",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -472,7 +474,10 @@ export const openApiDocument = {
                 required: ["title", "caption"],
                 properties: {
                   title: { type: "string", minLength: 1, maxLength: 100 },
-                  caption: { type: "string", maxLength: 500 },
+                  caption: { type: "string", minLength: 1, maxLength: 500 },
+                  mediaUrl: { type: "string", format: "uri" },
+                  mediaPublicId: { type: "string" },
+                  mediaType: { type: "string", enum: ["image", "video"] },
                 },
               },
             },
