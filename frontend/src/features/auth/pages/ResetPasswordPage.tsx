@@ -29,7 +29,6 @@ export function ResetPasswordPage() {
       : "";
   const token = urlToken ?? retainedToken;
   const hasValidToken = /^[A-Za-z0-9_-]{32,128}$/.test(token);
-  const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -73,7 +72,7 @@ export function ResetPasswordPage() {
     setSubmitError(null);
     try {
       await authApi.resetPassword(values);
-      setSubmitted(true);
+      navigate("/login", { replace: true });
     } catch (error) {
       setSubmitError(getApiErrorMessage(error));
     }
@@ -94,15 +93,6 @@ export function ResetPasswordPage() {
             </div>
             <Link className="button button-primary button-full" to="/forgot-password">
               Request a new reset link
-            </Link>
-          </>
-        ) : submitted ? (
-          <>
-            <div className="form-alert form-alert-success" role="status">
-              Your password has been reset. You can now sign in.
-            </div>
-            <Link className="button button-primary button-full" to="/login">
-              Back to sign in
             </Link>
           </>
         ) : (

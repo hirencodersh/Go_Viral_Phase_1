@@ -13,7 +13,6 @@ import {
 
 export function ForgotPasswordPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [requestAccepted, setRequestAccepted] = useState(false);
   const {
     register,
     handleSubmit,
@@ -25,10 +24,8 @@ export function ForgotPasswordPage() {
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
-    setRequestAccepted(false);
     try {
       await authApi.requestPasswordReset(values);
-      setRequestAccepted(true);
     } catch (error) {
       if (axios.isAxiosError(error)) {
         if (error.response?.status === 429) {
@@ -57,13 +54,6 @@ export function ForgotPasswordPage() {
         {submitError && (
           <div className="form-alert" role="alert">
             {submitError}
-          </div>
-        )}
-        {requestAccepted && (
-          <div className="form-alert form-alert-success" role="status">
-            If an account exists, a reset link will be sent if email delivery is
-            available. Check your spam folder; if it does not arrive, try again
-            later.
           </div>
         )}
         <form className="auth-form" onSubmit={onSubmit} noValidate>
