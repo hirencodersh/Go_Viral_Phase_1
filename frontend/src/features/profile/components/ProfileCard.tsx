@@ -31,6 +31,8 @@ export function ProfileCard({
   onFollowers,
   onFollowing,
 }: Props) {
+  const activeRole = profile.roles.includes("creator") ? "Creator" : "Fan";
+
   return (
     <section className="profile-card profile-information" aria-labelledby="profile-information-title">
       <div className="profile-photo-column">
@@ -48,8 +50,8 @@ export function ProfileCard({
           <button type="button" onClick={onFollowing}><strong>{followingCount}</strong><span>Following</span></button>
           <div><strong>{heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>
         </div>
-        <div className="profile-role-pills" aria-label="Selected account types">
-          {profile.roles.map((role) => <span key={role}>{role === "fan" ? "Fan" : "Creator"}</span>)}
+        <div className="profile-role-pills" aria-label="Selected account type">
+          <span>{activeRole}</span>
         </div>
         <div className="profile-actions">
           <button type="button" className="button button-primary" onClick={onEdit}>Edit profile</button>

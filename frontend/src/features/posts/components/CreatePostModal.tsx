@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import EmojiPicker from "emoji-picker-react";
-import { Smile } from "lucide-react";
+import { Smile, X } from "lucide-react";
 import {
   POST_CAPTION_MAX_LENGTH,
   COPYRIGHT_TEXT,
@@ -219,6 +219,18 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             </div>
             {emojiPickerOpen && (
               <div className="emoji-picker-container">
+                <div className="emoji-picker-header">
+                  <span>Choose an emoji</span>
+                  <button
+                    className="emoji-picker-close"
+                    type="button"
+                    aria-label="Close emoji picker"
+                    onClick={() => setEmojiPickerOpen(false)}
+                    disabled={isSubmitting}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
                 <EmojiPicker
                   onEmojiClick={(emojiData) => addEmoji(emojiData.emoji)}
                   theme="light"

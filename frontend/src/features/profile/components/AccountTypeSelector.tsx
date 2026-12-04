@@ -7,12 +7,9 @@ interface Props {
 }
 
 export function AccountTypeSelector({ roles, busy, onSave }: Props) {
-  const toggleRole = (role: UserRole) => {
-    const selected = roles.includes(role)
-      ? roles.filter((item) => item !== role)
-      : [...roles, role];
-    if (selected.length === 0) return;
-    void onSave(selected);
+  const selectRole = (role: UserRole) => {
+    if (roles.length === 1 && roles[0] === role) return;
+    void onSave([role]);
   };
 
   return (
@@ -27,12 +24,12 @@ export function AccountTypeSelector({ roles, busy, onSave }: Props) {
           .map((role) => (
             <label className="role-option" key={role}>
               <input
-                type="checkbox"
+                type="radio"
                 name="account-type"
                 value={role}
                 checked={roles.includes(role)}
                 disabled={busy}
-                onChange={() => toggleRole(role)}
+                onChange={() => selectRole(role)}
               />
               <span>
                 <strong>{role === "fan" ? "Fan" : "Creator"}</strong>

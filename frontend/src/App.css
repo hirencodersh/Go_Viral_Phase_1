@@ -1431,6 +1431,11 @@
 .emoji-picker-toggle svg { width: 15px; height: 15px; }
 .emoji-picker-toggle:disabled { opacity: .6; cursor: not-allowed; }
 .emoji-picker-container { width: min(100%, 370px); overflow: hidden; border: 1px solid var(--color-border); border-radius: 12px; }
+.emoji-picker-header { display: flex; min-height: 38px; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px 4px 12px; color: var(--color-text); background: #fff; border-bottom: 1px solid var(--color-border); font-size: 11px; font-weight: 700; }
+.emoji-picker-close { display: grid; width: 28px; height: 28px; place-items: center; color: var(--color-muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
+.emoji-picker-close:hover { color: var(--color-text); background: #f1f5f2; }
+.emoji-picker-close svg { width: 16px; height: 16px; }
+.emoji-picker-close:disabled { opacity: .6; cursor: not-allowed; }
 .emoji-picker-container .EmojiPickerReact { --epr-bg-color: #fff; --epr-category-label-bg-color: #fff; --epr-text-color: var(--color-text); --epr-search-input-bg-color: #f4f7f5; --epr-search-input-border-color: var(--color-border); border: 0; }
 .create-post-counter { margin-top: -11px; color: var(--color-muted); font-size: 10px; text-align: right; }
 .field-error + .create-post-counter { margin-top: 0; }
@@ -1618,20 +1623,21 @@
 }
 .profile-post-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding: 12px;
+  gap: 12px;
+  padding: 16px;
   background: var(--color-white);
 }
 .profile-post-grid-item {
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 3;
   width: 100%;
   min-width: 0;
   display: grid;
   place-items: stretch;
   overflow: hidden;
-  border: 0;
-  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
   background: #edf1ee;
+  box-shadow: 0 3px 10px rgba(28, 54, 37, 0.06);
 }
 .profile-post-grid-item:focus-visible {
   outline: 3px solid rgba(74, 221, 130, 0.55);
@@ -1643,7 +1649,8 @@
   height: 100%;
   min-width: 0;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
+  background: #edf1ee;
 }
 .profile-post-grid-item:hover {
   opacity: 0.92;
@@ -1737,8 +1744,8 @@
   }
   .profile-post-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    padding: 8px;
+    gap: 8px;
+    padding: 10px;
   }
   .account-type-card {
     grid-template-columns: 1fr;
