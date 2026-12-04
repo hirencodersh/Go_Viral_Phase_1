@@ -19,6 +19,7 @@ export function RegisterPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
+    trigger,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
@@ -34,6 +35,7 @@ export function RegisterPage() {
     },
   });
   const fullNameField = register("fullName");
+  const emailField = register("email");
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
@@ -109,7 +111,11 @@ export function RegisterPage() {
             autoComplete="email"
             placeholder="you@example.com"
             maxLength={254}
-            {...register("email")}
+            {...emailField}
+            onBlur={(event) => {
+              void emailField.onBlur(event);
+              void trigger("email");
+            }}
             error={errors.email?.message}
           />
           <TextInput
@@ -124,9 +130,8 @@ export function RegisterPage() {
             label="Password"
             type="password"
             autoComplete="new-password"
-            placeholder="At least 8 characters"
+            placeholder="8 to 10 characters"
             minLength={8}
-            maxLength={8}
             showPasswordToggle
             {...register("password")}
             error={errors.password?.message}
@@ -135,9 +140,8 @@ export function RegisterPage() {
             label="Confirm password"
             type="password"
             autoComplete="new-password"
-            placeholder="At least 8 characters"
+            placeholder="Enter your password again"
             minLength={8}
-            maxLength={8}
             showPasswordToggle
             {...register("confirmPassword")}
             error={errors.confirmPassword?.message}

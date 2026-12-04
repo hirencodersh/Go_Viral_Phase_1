@@ -15,12 +15,14 @@ export function ForgotPasswordPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
+    trigger,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<ForgotPasswordFormValues>({
     resolver: zodResolver(forgotPasswordSchema),
     defaultValues: { email: "" },
   });
+  const emailField = register("email");
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
@@ -63,7 +65,11 @@ export function ForgotPasswordPage() {
             autoComplete="email"
             placeholder="you@example.com"
             maxLength={254}
-            {...register("email")}
+            {...emailField}
+            onBlur={(event) => {
+              void emailField.onBlur(event);
+              void trigger("email");
+            }}
             error={errors.email?.message}
           />
           <button

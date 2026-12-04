@@ -98,12 +98,34 @@ describe("Password reset API", () => {
       .post("/api/auth/reset-password")
       .send({
         token,
-        password: "A-strong-password1",
-        confirmPassword: "A-strong-password1",
+        password: "Passw0rd!",
+        confirmPassword: "Passw0rd!",
       });
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
-    expect(service.resetPassword).toHaveBeenCalledWith(token, "A-strong-password1");
+    expect(service.resetPassword).toHaveBeenCalledWith(token, "Passw0rd!");
+  });
+
+  it("rejects reset passwords over 10 characters at the API boundary", async () => {
+    const token = "A".repeat(43);
+    const response = await request(app)
+      .post("/api/auth/reset-password")
+      .send({
+        token,
+        password: "12345678901",
+        confirmPassword: "12345678901",
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "password",
+          message: "Password maximum length is 10 characters.",
+        }),
+      ])
+    );
+    expect(service.resetPassword).not.toHaveBeenCalled();
   });
 });

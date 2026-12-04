@@ -1,8 +1,21 @@
 import { z } from "zod";
 
+const PASSWORD_MAX_LENGTH_MESSAGE =
+  "Password maximum length is 10 characters.";
+const EMAIL_MAX_LENGTH_MESSAGE = "Email must be 254 characters or fewer";
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(EMAIL_REGEX, "Enter a valid email address")
+  .max(254, EMAIL_MAX_LENGTH_MESSAGE);
+
 const passwordSchema = z
   .string()
-  .min(8, "Use at least 8 characters")
+  .min(8, "Password must be at least 8 characters")
+  .max(10, PASSWORD_MAX_LENGTH_MESSAGE)
   .refine(
     (password) => new TextEncoder().encode(password).length <= 72,
     "Password must be 72 bytes or fewer"
@@ -36,7 +49,7 @@ export const registerSchema = z
         /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/,
         "Use 3-30 letters, numbers, dots, or underscores"
       ),
-    email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254, "Email must be 254 characters or fewer"),
+    email: emailSchema,
     dateOfBirth: dateOfBirthSchema,
     password: passwordSchema,
     confirmPassword: passwordSchema,
@@ -48,26 +61,20 @@ export const registerSchema = z
   });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254, "Email must be 254 characters or fewer"),
-  password: z
-    .string()
-    .min(1, "Enter your password")
-    .refine(
-      (password) => new TextEncoder().encode(password).length <= 72,
-      "Password must be 72 bytes or fewer"
-    ),
+  email: emailSchema,
+  password: passwordSchema,
   rememberMe: z.boolean(),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254, "Email must be 254 characters or fewer"),
+  email: emailSchema,
 });
 
 export const resetPasswordSchema = z
   .object({
     token: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/),
     password: passwordSchema,
-    confirmPassword: z.string(),
+    confirmPassword: passwordSchema,
   })
   .refine((value) => value.password === value.confirmPassword, {
     path: ["confirmPassword"],

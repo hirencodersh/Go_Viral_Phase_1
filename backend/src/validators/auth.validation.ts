@@ -1,9 +1,22 @@
 import type { RequestHandler } from "express";
 import { z } from "zod";
 
+const PASSWORD_MAX_LENGTH_MESSAGE =
+  "Password maximum length is 10 characters.";
+const EMAIL_MAX_LENGTH_MESSAGE = "Email must be 254 characters or fewer";
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(EMAIL_REGEX, "Enter a valid email address")
+  .max(254, EMAIL_MAX_LENGTH_MESSAGE);
+
 const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters")
+  .max(10, PASSWORD_MAX_LENGTH_MESSAGE)
   .refine(
     (password) => Buffer.byteLength(password, "utf8") <= 72,
     "Password must not exceed 72 bytes"
@@ -29,10 +42,10 @@ export const registerSchema = z
         /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/,
         "Username must be 3-30 characters and use letters, numbers, dots, or underscores"
       ),
-    email: z.string().trim().toLowerCase().email().max(254),
+    email: emailSchema,
     dateOfBirth: dateOfBirthSchema,
     password: passwordSchema,
-    confirmPassword: z.string(),
+    confirmPassword: passwordSchema,
     termsAccepted: z.literal(true, {
       error: "You must agree to the Terms and Conditions",
     }),
@@ -43,23 +56,20 @@ export const registerSchema = z
   });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email().max(254),
-  password: z.string().min(1).refine(
-    (password) => Buffer.byteLength(password, "utf8") <= 72,
-    "Invalid email or password"
-  ),
+  email: emailSchema,
+  password: passwordSchema,
   rememberMe: z.boolean().default(false),
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email().max(254),
+  email: emailSchema,
 });
 
 export const resetPasswordSchema = z
   .object({
     token: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/),
     password: passwordSchema,
-    confirmPassword: z.string(),
+    confirmPassword: passwordSchema,
   })
   .refine((value) => value.password === value.confirmPassword, {
     path: ["confirmPassword"],

@@ -158,14 +158,14 @@ describe("Password reset service", () => {
   it("atomically updates the password and consumes the reset token", async () => {
     findOneAndUpdateMock.mockResolvedValue({ _id: "user-id" });
 
-    await passwordResetService.resetPassword("A".repeat(43), "A-strong-password1");
+    await passwordResetService.resetPassword("A".repeat(43), "Passw0rd!");
 
     const [query, update] = findOneAndUpdateMock.mock.calls[0];
     expect(query).toMatchObject({
       passwordResetTokenHash: expect.any(String),
       passwordResetExpiresAt: { $gt: expect.any(Date) },
     });
-    expect(await bcrypt.compare("A-strong-password1", update.$set.password)).toBe(true);
+    expect(await bcrypt.compare("Passw0rd!", update.$set.password)).toBe(true);
     expect(update.$unset).toEqual({
       passwordResetTokenHash: "",
       passwordResetExpiresAt: "",
@@ -176,7 +176,7 @@ describe("Password reset service", () => {
     findOneAndUpdateMock.mockResolvedValue(null);
 
     await expect(
-      passwordResetService.resetPassword("A".repeat(43), "A-strong-password1")
+      passwordResetService.resetPassword("A".repeat(43), "Passw0rd!")
     ).rejects.toMatchObject({
       statusCode: 400,
       message: "Invalid or expired password reset link.",

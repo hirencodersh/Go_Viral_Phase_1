@@ -20,8 +20,8 @@ describe("Registration age enforcement", () => {
         username: "taylor.sample",
         email: "taylor@example.com",
         dateOfBirth: birthDate,
-        password: "A-strong-password1",
-        confirmPassword: "A-strong-password1",
+        password: "Passw0rd!",
+        confirmPassword: "Passw0rd!",
         termsAccepted: true,
       })
     ).rejects.toMatchObject({

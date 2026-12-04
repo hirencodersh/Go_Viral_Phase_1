@@ -64,7 +64,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Register an account",
         description:
-          "Creates an account, returns a JWT access token, and sets the HttpOnly authentication cookie.",
+          "Creates an account, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 10 characters.",
         requestBody: {
           required: true,
           content: {
@@ -75,8 +75,8 @@ export const openApiDocument = {
                 username: "taylor.sample",
                 email: "taylor@example.com",
                 dateOfBirth: "1990-05-12",
-                password: "StrongPassword1!",
-                confirmPassword: "StrongPassword1!",
+                password: "Passw0rd!",
+                confirmPassword: "Passw0rd!",
                 termsAccepted: true,
               },
             },
@@ -112,7 +112,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Log in",
         description:
-          "Verifies credentials, returns a JWT access token, and sets the HttpOnly authentication cookie. Setting `rememberMe` to true extends the session to 30 days; otherwise it is a browser-session cookie.",
+          "Verifies credentials, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 10 characters. Setting `rememberMe` to true extends the session to 30 days; otherwise it is a browser-session cookie.",
         requestBody: {
           required: true,
           content: {
@@ -120,7 +120,7 @@ export const openApiDocument = {
               schema: { $ref: "#/components/schemas/LoginRequest" },
               example: {
                 email: "taylor@example.com",
-                password: "StrongPassword1!",
+                password: "Passw0rd!",
                 rememberMe: false,
               },
             },
@@ -187,7 +187,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Reset a password with an emailed token",
         description:
-          "The reset token is single-use and expires after 15 minutes. Passwords must be at least 8 characters and no more than 72 UTF-8 bytes.",
+          "The reset token is single-use and expires after 15 minutes. Passwords must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
         requestBody: {
           required: true,
           content: {
@@ -840,10 +840,16 @@ export const openApiDocument = {
           password: {
             type: "string",
             minLength: 8,
-            description: "Maximum 72 UTF-8 bytes.",
+            maxLength: 10,
+            description: "Must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
             format: "password",
           },
-          confirmPassword: { type: "string", format: "password" },
+          confirmPassword: {
+            type: "string",
+            minLength: 8,
+            maxLength: 10,
+            format: "password",
+          },
           termsAccepted: {
             type: "boolean",
             enum: [true],
@@ -858,8 +864,9 @@ export const openApiDocument = {
           email: { type: "string", format: "email", maxLength: 254 },
           password: {
             type: "string",
-            minLength: 1,
-            description: "Maximum 72 UTF-8 bytes.",
+            minLength: 8,
+            maxLength: 10,
+            description: "Must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
             format: "password",
           },
           rememberMe: {
@@ -884,10 +891,16 @@ export const openApiDocument = {
           password: {
             type: "string",
             minLength: 8,
-            description: "Maximum 72 UTF-8 bytes.",
+            maxLength: 10,
+            description: "Must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
             format: "password",
           },
-          confirmPassword: { type: "string", format: "password" },
+          confirmPassword: {
+            type: "string",
+            minLength: 8,
+            maxLength: 10,
+            format: "password",
+          },
         },
       },
       PasswordResetResponse: {

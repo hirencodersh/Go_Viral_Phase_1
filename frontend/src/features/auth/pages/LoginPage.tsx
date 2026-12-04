@@ -15,12 +15,14 @@ export function LoginPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
+    trigger,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "", rememberMe: false },
   });
+  const emailField = register("email");
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
@@ -63,15 +65,19 @@ export function LoginPage() {
             autoComplete="email"
             placeholder="you@example.com"
             maxLength={254}
-            {...register("email")}
+            {...emailField}
+            onBlur={(event) => {
+              void emailField.onBlur(event);
+              void trigger("email");
+            }}
             error={errors.email?.message}
           />
           <TextInput
             label="Password"
             type="password"
             autoComplete="current-password"
-            placeholder="Enter your password"
-            maxLength={72}
+            placeholder="8 to 10 characters"
+            minLength={8}
             showPasswordToggle
             {...register("password")}
             error={errors.password?.message}

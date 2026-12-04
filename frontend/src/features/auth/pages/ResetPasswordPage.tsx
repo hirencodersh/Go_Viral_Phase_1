@@ -84,7 +84,7 @@ export function ResetPasswordPage() {
         <span className="eyebrow">Account help</span>
         <h2>Choose a new password</h2>
         <p className="auth-subtitle">
-          Use at least 8 characters. Your reset link expires after 15 minutes.
+          Use 8 to 10 characters. Your reset link expires after 15 minutes.
         </p>
         {!hasValidToken ? (
           <>
@@ -108,8 +108,8 @@ export function ResetPasswordPage() {
                 label="New password"
                 type="password"
                 autoComplete="new-password"
-                placeholder="At least 8 characters"
-                maxLength={72}
+                placeholder="8 to 10 characters"
+                minLength={8}
                 showPasswordToggle
                 {...register("password")}
                 error={errors.password?.message}
@@ -119,7 +119,7 @@ export function ResetPasswordPage() {
                 type="password"
                 autoComplete="new-password"
                 placeholder="Enter your new password again"
-                maxLength={72}
+                minLength={8}
                 showPasswordToggle
                 {...register("confirmPassword")}
                 error={errors.confirmPassword?.message}

@@ -32,7 +32,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"fullName\": \"Taylor Sample\",\n  \"username\": \"{{username}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"ReplaceWithAStrongPassword1!\",\n  \"confirmPassword\": \"ReplaceWithAStrongPassword1!\"\n}"
+          "raw": "{\n  \"fullName\": \"Taylor Sample\",\n  \"username\": \"{{username}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"Passw0rd!\",\n  \"confirmPassword\": \"Passw0rd!\"\n}"
         },
         "url": "{{baseUrl}}/auth/register"
       },
@@ -61,7 +61,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"ReplaceWithAStrongPassword1!\",\n  \"rememberMe\": true\n}"
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"Passw0rd!\",\n  \"rememberMe\": true\n}"
         },
         "url": "{{baseUrl}}/auth/login"
       },

@@ -40,8 +40,8 @@ describe("Authentication API", () => {
       username: "taylor.sample",
       email: "taylor@example.com",
       dateOfBirth: "1990-05-12",
-      password: "A-strong-password1",
-      confirmPassword: "different-password",
+      password: "Passw0rd!",
+      confirmPassword: "Different9",
       termsAccepted: true,
     });
 
@@ -67,8 +67,8 @@ describe("Authentication API", () => {
       username: "Taylor.Sample",
       email: "Taylor@Example.com",
       dateOfBirth: "1990-05-12",
-      password: "A-strong-password1",
-      confirmPassword: "A-strong-password1",
+      password: "Passw0rd!",
+      confirmPassword: "Passw0rd!",
       termsAccepted: true,
     });
 
@@ -98,8 +98,8 @@ describe("Authentication API", () => {
       username: "taylor.sample",
       email: "taylor@example.com",
       dateOfBirth: "1990-05-12",
-      password: "A-strong-password1",
-      confirmPassword: "A-strong-password1",
+      password: "Passw0rd!",
+      confirmPassword: "Passw0rd!",
       termsAccepted: true,
     });
 
@@ -113,8 +113,8 @@ describe("Authentication API", () => {
       username: "taylor.sample",
       email: "taylor@example.com",
       dateOfBirth: "2030-02-31",
-      password: "A-strong-password1",
-      confirmPassword: "A-strong-password1",
+      password: "Passw0rd!",
+      confirmPassword: "Passw0rd!",
       termsAccepted: false,
     });
 
@@ -136,8 +136,8 @@ describe("Authentication API", () => {
       username: "taylor.sample",
       email: "taylor@example.com",
       dateOfBirth: "2010-05-12",
-      password: "A-strong-password1",
-      confirmPassword: "A-strong-password1",
+      password: "Passw0rd!",
+      confirmPassword: "Passw0rd!",
       termsAccepted: true,
     });
 
@@ -154,7 +154,7 @@ describe("Authentication API", () => {
 
     const response = await request(app).post("/api/auth/login").send({
       email: "taylor@example.com",
-      password: "A-strong-password1",
+      password: "Passw0rd!",
       rememberMe: true,
     });
 
@@ -180,7 +180,7 @@ describe("Authentication API", () => {
       .set("Origin", "http://localhost:5173")
       .send({
         email: "taylor@example.com",
-        password: "A-strong-password1",
+        password: "Passw0rd!",
         rememberMe: false,
       });
 
@@ -197,12 +197,58 @@ describe("Authentication API", () => {
 
     const response = await request(app).post("/api/auth/login").send({
       email: "taylor@example.com",
-      password: "wrong-password",
+      password: "WrongPass9",
       rememberMe: false,
     });
 
     expect(response.status).toBe(401);
     expect(response.body.message).toBe("Invalid email or password");
+  });
+
+  it("rejects registration passwords over 10 characters at the API boundary", async () => {
+    const response = await request(app).post("/api/auth/register").send({
+      fullName: "Taylor Sample",
+      username: "taylor.sample",
+      email: "taylor@example.com",
+      dateOfBirth: "1990-05-12",
+      password: "12345678901",
+      confirmPassword: "12345678901",
+      termsAccepted: true,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "password",
+          message: "Password maximum length is 10 characters.",
+        }),
+      ])
+    );
+    expect(service.register).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed email and overlong passwords at the login API boundary", async () => {
+    const response = await request(app).post("/api/auth/login").send({
+      email: "not-an-email",
+      password: "12345678901",
+      rememberMe: false,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "email",
+          message: "Enter a valid email address",
+        }),
+        expect.objectContaining({
+          field: "password",
+          message: "Password maximum length is 10 characters.",
+        }),
+      ])
+    );
+    expect(service.login).not.toHaveBeenCalled();
   });
 
   it("rejects unauthenticated requests to /me", async () => {
