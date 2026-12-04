@@ -2,7 +2,11 @@ import type { RequestHandler } from "express";
 import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
 import { postService } from "../services/post.service";
-import { verifyUploadedAsset } from "../services/cloudinary.service";
+import {
+  COPYRIGHT_TEXT,
+  destroyUploadedAsset,
+  verifyUploadedAsset,
+} from "../services/cloudinary.service";
 import {
   createPostSchema,
   explorePostsQuerySchema,
@@ -39,7 +43,7 @@ const postForResponse = (
 export const getPosts = asyncHandler(async (req, res) => {
   if (!req.auth) throw new AppError(401, "Authentication required");
 
-  const posts = await postService.getFeed();
+  const posts = await postService.getFeed(req.auth.userId);
   res.status(200).json({
     success: true,
     message: "Posts fetched successfully",
@@ -55,7 +59,8 @@ export const getExplorePosts = asyncHandler(async (req, res) => {
 
   const page = await postService.getExploreFeed(
     parsed.data.limit,
-    parsed.data.cursor
+    parsed.data.cursor,
+    req.auth.userId
   );
   res.status(200).json({
     success: true,
@@ -64,6 +69,16 @@ export const getExplorePosts = asyncHandler(async (req, res) => {
       ...page,
       posts: page.posts.map((post) => postForResponse(post, req)),
     },
+  });
+});
+
+export const getPost = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const post = await postService.getPost(req.params.postId, req.auth.userId);
+  res.status(200).json({
+    success: true,
+    message: "Post fetched successfully",
+    data: postForResponse(post, req),
   });
 });
 
@@ -79,18 +94,60 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     parsed.data.mediaPublicId,
     parsed.data.mediaUrl
   );
-  const post = await postService.createPost({
-    authorId: req.auth.userId,
-    mediaUrl,
-    mediaType: parsed.data.mediaType,
-    title: parsed.data.title,
-    caption: parsed.data.caption,
-  });
+  try {
+    const post = await postService.createPost({
+      authorId: req.auth.userId,
+      mediaUrl,
+      mediaType: parsed.data.mediaType,
+      title: parsed.data.title,
+      caption: parsed.data.caption,
+      rightsAttestation: {
+        userId: req.auth.userId,
+        timestamp: new Date(),
+        ip: req.ip || req.socket.remoteAddress || "",
+        textVersion: COPYRIGHT_TEXT,
+      },
+    });
 
-  res.status(201).json({
+    res.status(201).json({
+      success: true,
+      message: "Post published successfully",
+      data: postForResponse(post, req),
+    });
+  } catch (error) {
+    await destroyUploadedAsset(
+      parsed.data.mediaPublicId,
+      parsed.data.mediaType
+    );
+    throw error;
+  }
+});
+
+export const likePost: RequestHandler = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await postService.setPostLike(
+    req.params.postId,
+    req.auth.userId,
+    true
+  );
+  res.status(200).json({
     success: true,
-    message: "Post published successfully",
-    data: postForResponse(post, req),
+    message: "Heat added to post",
+    data,
+  });
+});
+
+export const unlikePost: RequestHandler = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await postService.setPostLike(
+    req.params.postId,
+    req.auth.userId,
+    false
+  );
+  res.status(200).json({
+    success: true,
+    message: "Heat removed from post",
+    data,
   });
 });
 
@@ -100,20 +157,10 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
   const parsed = updatePostSchema.safeParse(req.body);
   if (!parsed.success) throw parsed.error;
 
-  const { mediaUrl, mediaPublicId, mediaType, title, caption } = parsed.data;
   const input: Parameters<typeof postService.updatePost>[2] = {
-    title,
-    caption,
+    title: parsed.data.title,
+    caption: parsed.data.caption,
   };
-  if (mediaUrl && mediaPublicId && mediaType) {
-    input.mediaUrl = await verifyUploadedAsset(
-      req.auth.userId,
-      cloudinaryPurpose[mediaType],
-      mediaPublicId,
-      mediaUrl
-    );
-    input.mediaType = mediaType;
-  }
 
   const post = await postService.updatePost(
     req.params.postId,

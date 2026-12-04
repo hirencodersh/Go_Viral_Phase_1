@@ -1,12 +1,15 @@
-import { useEffect, useState, type FormEvent, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
+import EmojiPicker from "emoji-picker-react";
+import { Smile } from "lucide-react";
 import {
   POST_CAPTION_MAX_LENGTH,
-  POST_TITLE_MAX_LENGTH,
+  COPYRIGHT_TEXT,
   postsApi,
   type Post,
 } from "../posts.api";
 import { getPostMediaError, POST_MEDIA_ACCEPT } from "../postMedia";
 import { getApiErrorMessage } from "../../auth/auth.api";
+import { VideoPlayer } from "./VideoPlayer";
 
 interface Props {
   onClose: () => void;
@@ -16,14 +19,25 @@ interface Props {
 export function CreatePostModal({ onClose, onCreated }: Props) {
   const [media, setMedia] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
-  const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [mediaError, setMediaError] = useState<string | null>(null);
-  const [titleError, setTitleError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
+  const [copyrightError, setCopyrightError] = useState<string | null>(null);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const captionInputRef = useRef<HTMLTextAreaElement>(null);
+  const detectedHashtags = Array.from(
+    caption.matchAll(/(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]+)/gu),
+  ).reduce<string[]>((tags, match) => {
+    const tag = match[2];
+    if (!tags.some((existing) => existing.toLocaleLowerCase() === tag.toLocaleLowerCase())) {
+      tags.push(tag);
+    }
+    return tags;
+  }, []);
 
   useEffect(() => {
     if (!previewUrl) return;
@@ -50,19 +64,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setPreviewUrl(URL.createObjectURL(selected));
   };
 
-  const handleTitleChange = (value: string) => {
-    if (value.length > POST_TITLE_MAX_LENGTH) {
-      setTitle(value.slice(0, POST_TITLE_MAX_LENGTH));
-      setTitleError(
-        `Title is limited to ${POST_TITLE_MAX_LENGTH} characters. Extra characters were removed.`
-      );
-      return;
-    }
-
-    setTitle(value);
-    setTitleError(null);
-  };
-
   const handleCaptionChange = (value: string) => {
     if (value.length > POST_CAPTION_MAX_LENGTH) {
       setCaption(value.slice(0, POST_CAPTION_MAX_LENGTH));
@@ -76,32 +77,56 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setCaptionError(null);
   };
 
+  const addEmoji = (emoji: string) => {
+    const input = captionInputRef.current;
+    const start = input?.selectionStart ?? caption.length;
+    const end = input?.selectionEnd ?? caption.length;
+    const nextCaption =
+      caption.slice(0, start) + emoji + caption.slice(end);
+
+    if (nextCaption.length > POST_CAPTION_MAX_LENGTH) {
+      setCaptionError(
+        `Caption cannot exceed ${POST_CAPTION_MAX_LENGTH} characters. Emoji was not added.`
+      );
+      return;
+    }
+
+    setCaption(nextCaption);
+    setCaptionError(null);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
 
     const nextMediaError = media ? null : "Choose a photo or video to upload.";
-    const nextTitleError = !title.trim()
-      ? "Add a title for your post."
-      : title.length > POST_TITLE_MAX_LENGTH
-        ? `Title cannot exceed ${POST_TITLE_MAX_LENGTH} characters.`
-        : null;
     const nextCaptionError = !caption.trim()
-      ? "Add a caption for your post."
+      ? null
       : caption.length > POST_CAPTION_MAX_LENGTH
         ? `Caption cannot exceed ${POST_CAPTION_MAX_LENGTH} characters.`
         : null;
     setMediaError(nextMediaError);
-    setTitleError(nextTitleError);
     setCaptionError(nextCaptionError);
+    const nextCopyrightError = copyrightConfirmed
+      ? null
+      : "Confirm that you own the rights to this upload.";
+    setCopyrightError(nextCopyrightError);
 
-    if (!media || nextTitleError || nextCaptionError) return;
+    if (!media || nextCaptionError || nextCopyrightError) return;
 
     setIsSubmitting(true);
     setUploadProgress(0);
     try {
       const post = await postsApi.createPost(
-        { media, title: title.trim(), caption: caption.trim() },
+        {
+          media,
+          caption: caption.trim(),
+          copyrightConfirmed: true,
+        },
         setUploadProgress
       );
       onCreated(post);
@@ -158,7 +183,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
               aria-describedby={mediaError ? "post-media-error" : "post-media-help"}
             />
             <span className="create-post-help" id="post-media-help">
-              JPG, PNG, WebP, MP4, WebM, or MOV · up to 50 MB
+              JPG, PNG, or WebP · up to 10 MB. MP4 or MOV · up to 500 MB.
             </span>
             {mediaError && (
               <span className="field-error" id="post-media-error" role="alert">
@@ -170,43 +195,45 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           {previewUrl && media && (
             <div className="create-post-preview">
               {media.type.startsWith("video/") ? (
-                <video src={previewUrl} controls playsInline />
+                <VideoPlayer src={previewUrl} sourceType={media.type} />
               ) : (
                 <img src={previewUrl} alt="Selected post preview" />
               )}
             </div>
           )}
 
-          <label className="field-group">
-            <span className="field-label">Title</span>
-            <input
-              className="field-control"
-              value={title}
-              onChange={(event) => handleTitleChange(event.target.value)}
-              placeholder="Give your post a title"
-              required
-              disabled={isSubmitting}
-              aria-invalid={Boolean(titleError)}
-              aria-describedby={titleError ? "post-title-error" : "post-title-counter"}
-            />
-            {titleError && (
-              <span className="field-error" id="post-title-error" role="alert">
-                {titleError}
-              </span>
+          <div className="field-group">
+            <div className="caption-field-heading">
+              <span className="field-label">Caption (optional)</span>
+              <button
+                className="emoji-picker-toggle"
+                type="button"
+                aria-expanded={emojiPickerOpen}
+                aria-label={emojiPickerOpen ? "Close emoji picker" : "Open emoji picker"}
+                onClick={() => setEmojiPickerOpen((open) => !open)}
+                disabled={isSubmitting}
+              >
+                <Smile aria-hidden="true" />
+                <span>Emoji</span>
+              </button>
+            </div>
+            {emojiPickerOpen && (
+              <div className="emoji-picker-container">
+                <EmojiPicker
+                  onEmojiClick={(emojiData) => addEmoji(emojiData.emoji)}
+                  theme="light"
+                  width="100%"
+                  height={340}
+                  searchPlaceholder="Search all emojis"
+                />
+              </div>
             )}
-            <span className="create-post-counter" id="post-title-counter">
-              {title.length}/{POST_TITLE_MAX_LENGTH}
-            </span>
-          </label>
-
-          <label className="field-group">
-            <span className="field-label">Bio / caption</span>
             <textarea
               className="field-control create-post-caption"
+              ref={captionInputRef}
               value={caption}
               onChange={(event) => handleCaptionChange(event.target.value)}
               placeholder="Tell people about your photo or video"
-              required
               disabled={isSubmitting}
               aria-invalid={Boolean(captionError)}
               aria-describedby={captionError ? "post-caption-error" : "post-caption-counter"}
@@ -219,7 +246,35 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             <span className="create-post-counter" id="post-caption-counter">
               {caption.length}/{POST_CAPTION_MAX_LENGTH}
             </span>
+          </div>
+
+          {detectedHashtags.length > 0 && (
+            <div className="create-post-help" aria-label="Detected hashtags">
+              Hashtags: {detectedHashtags.map((tag) => `#${tag}`).join(" ")}
+            </div>
+          )}
+
+          <label className="copyright-confirmation">
+            <input
+              type="checkbox"
+              checked={copyrightConfirmed}
+              onChange={(event) => {
+                setCopyrightConfirmed(event.target.checked);
+                setCopyrightError(null);
+              }}
+              disabled={isSubmitting}
+            />
+            <span>{COPYRIGHT_TEXT}</span>
           </label>
+          {copyrightError && (
+            <span className="field-error" role="alert">
+              {copyrightError}
+            </span>
+          )}
+
+          <div className="create-post-content-notice" role="note">
+            No sexually explicit content or nudity.
+          </div>
 
           {error && (
             <div className="form-alert" role="alert">
@@ -249,6 +304,15 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             >
               Cancel
             </button>
+            {error && (
+              <button
+                className="button button-secondary"
+                type="submit"
+                disabled={isSubmitting || !media}
+              >
+                Retry
+              </button>
+            )}
             <button
               className="button button-primary"
               type="submit"

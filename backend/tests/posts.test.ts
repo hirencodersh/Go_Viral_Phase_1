@@ -7,6 +7,7 @@ import {
   verifyUploadedAsset,
 } from "../src/services/cloudinary.service";
 import { Profile } from "../src/models/Profile";
+import { profileService } from "../src/services/profile.service";
 
 jest.mock("../src/services/post.service", () => ({
   postService: {
@@ -15,6 +16,14 @@ jest.mock("../src/services/post.service", () => ({
     deletePost: jest.fn(),
     getFeed: jest.fn(),
     getExploreFeed: jest.fn(),
+    searchPosts: jest.fn(),
+    setPostLike: jest.fn(),
+  },
+}));
+
+jest.mock("../src/services/profile.service", () => ({
+  profileService: {
+    searchUsers: jest.fn(),
   },
 }));
 
@@ -30,6 +39,7 @@ jest.mock("../src/models/Profile", () => ({
 }));
 
 const service = jest.mocked(postService);
+const searchUsersMock = jest.mocked(profileService.searchUsers);
 const findProfileMock = Profile.findOne as jest.Mock;
 const cloudinaryService = jest.mocked({
   createUploadSignature,
@@ -45,8 +55,11 @@ const makePost = (
   input: Parameters<typeof postService.createPost>[0]
 ) => ({
   id: "607f1f77bcf86cd799439012",
-  title: input.title,
+  title: input.title || "",
   caption: input.caption,
+  hashtags: [],
+  engagementCredits: 0,
+  isLiked: false,
   mediaUrl: input.mediaUrl,
   mediaType: input.mediaType,
   createdAt: "2026-11-26T06:00:00.000Z",
@@ -55,6 +68,7 @@ const makePost = (
     username: "taylor.sample",
     fullName: "Taylor Sample",
     profilePhoto: "",
+    roles: ["creator"] as ("fan" | "creator")[],
   },
 });
 
@@ -76,6 +90,9 @@ describe("Posts API", () => {
     service.deletePost.mockReset();
     service.getFeed.mockReset();
     service.getExploreFeed.mockReset();
+    service.searchPosts.mockReset();
+    service.setPostLike.mockReset();
+    searchUsersMock.mockReset();
     service.createPost.mockImplementation(async (input) => makePost(input));
     service.deletePost.mockResolvedValue(undefined);
     cloudinaryService.createUploadSignature.mockReset();
@@ -88,10 +105,51 @@ describe("Posts API", () => {
     });
   });
 
+  it("requires authentication and validates search queries", async () => {
+    const unauthenticated = await request(app).get("/api/search?q=park");
+    const invalid = await request(app)
+      .get("/api/search?q=x")
+      .set("Cookie", authorizationCookie());
+
+    expect(unauthenticated.status).toBe(401);
+    expect(invalid.status).toBe(400);
+    expect(searchUsersMock).not.toHaveBeenCalled();
+    expect(service.searchPosts).not.toHaveBeenCalled();
+  });
+
+  it("returns matching users and posts from search", async () => {
+    const post = makePost({
+      authorId,
+      mediaUrl,
+      mediaType: "image",
+      title: "",
+      caption: "A walk in the park",
+    });
+    searchUsersMock.mockResolvedValue([
+      { id: authorId, username: "taylor.sample", fullName: "Taylor Sample" },
+    ]);
+    service.searchPosts.mockResolvedValue([post]);
+
+    const response = await request(app)
+      .get("/api/search?q=park")
+      .set("Cookie", authorizationCookie());
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({
+      users: [{ id: authorId, username: "taylor.sample" }],
+      posts: [{ caption: "A walk in the park", mediaType: "image" }],
+    });
+    expect(searchUsersMock).toHaveBeenCalledWith("park");
+    expect(service.searchPosts).toHaveBeenCalledWith("park", authorId);
+  });
+
   it("requires authentication for the feeds and media endpoints", async () => {
     const feed = await request(app).get("/api/posts");
     const explore = await request(app).get("/api/posts/explore");
     const upload = await request(app).post("/api/posts").send({});
+    const like = await request(app)
+      .put("/api/posts/607f1f77bcf86cd799439012/like")
+      .send({});
     const update = await request(app)
       .patch("/api/posts/607f1f77bcf86cd799439012")
       .send({ title: "Updated", caption: "" });
@@ -105,6 +163,7 @@ describe("Posts API", () => {
     expect(feed.status).toBe(401);
     expect(explore.status).toBe(401);
     expect(upload.status).toBe(401);
+    expect(like.status).toBe(401);
     expect(update.status).toBe(401);
     expect(deletion.status).toBe(401);
     expect(signature.status).toBe(401);
@@ -138,7 +197,37 @@ describe("Posts API", () => {
       nextCursor: cursor,
     });
     expect(response.body.data.posts[0].mediaUrl).toBe(mediaUrl);
-    expect(service.getExploreFeed).toHaveBeenCalledWith(7, cursor);
+    expect(service.getExploreFeed).toHaveBeenCalledWith(7, cursor, authorId);
+  });
+
+  it("adds and removes Heat on a post", async () => {
+    service.setPostLike
+      .mockResolvedValueOnce({ isLiked: true, engagementCredits: 1 })
+      .mockResolvedValueOnce({ isLiked: false, engagementCredits: 0 });
+
+    const like = await request(app)
+      .put("/api/posts/607f1f77bcf86cd799439012/like")
+      .set("Cookie", authorizationCookie());
+    const unlike = await request(app)
+      .delete("/api/posts/607f1f77bcf86cd799439012/like")
+      .set("Cookie", authorizationCookie());
+
+    expect(like.status).toBe(200);
+    expect(like.body.data).toEqual({ isLiked: true, engagementCredits: 1 });
+    expect(unlike.status).toBe(200);
+    expect(unlike.body.data).toEqual({ isLiked: false, engagementCredits: 0 });
+    expect(service.setPostLike).toHaveBeenNthCalledWith(
+      1,
+      "607f1f77bcf86cd799439012",
+      authorId,
+      true
+    );
+    expect(service.setPostLike).toHaveBeenNthCalledWith(
+      2,
+      "607f1f77bcf86cd799439012",
+      authorId,
+      false
+    );
   });
 
   it("rejects Explore limits outside the supported range", async () => {
@@ -160,6 +249,7 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "image",
+        copyrightConfirmed: true,
       });
 
     expect(response.status).toBe(201);
@@ -191,16 +281,33 @@ describe("Posts API", () => {
     );
   });
 
+  it("rejects posts without copyright confirmation", async () => {
+    const response = await request(app)
+      .post("/api/posts")
+      .set("Cookie", authorizationCookie())
+      .send({
+        caption: "A walk in the park",
+        mediaUrl,
+        mediaPublicId,
+        mediaType: "image",
+      });
+
+    expect(response.status).toBe(400);
+    expect(service.createPost).not.toHaveBeenCalled();
+    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+  });
+
   it("rejects post titles and captions over their limits", async () => {
     const response = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
       .send({
         title: "t".repeat(101),
-        caption: "c".repeat(501),
+        caption: "c".repeat(2201),
         mediaUrl,
         mediaPublicId,
         mediaType: "image",
+        copyrightConfirmed: true,
       });
 
     expect(response.status).toBe(400);
@@ -218,16 +325,16 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "image",
+        copyrightConfirmed: true,
       });
 
-    expect(response.status).toBe(400);
-    expect(service.createPost).not.toHaveBeenCalled();
-    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(service.createPost).toHaveBeenCalled();
   });
 
-  it("accepts a title of 100 characters and caption of 500 characters", async () => {
+  it("accepts a title of 100 characters and caption of 2200 characters", async () => {
     const title = "t".repeat(100);
-    const caption = "c".repeat(500);
+    const caption = "c".repeat(2200);
     const response = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
@@ -237,6 +344,7 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "image",
+        copyrightConfirmed: true,
       });
 
     expect(response.status).toBe(201);
@@ -247,9 +355,7 @@ describe("Posts API", () => {
 
   it("updates a post through the authenticated edit endpoint", async () => {
     const postId = "607f1f77bcf86cd799439012";
-    const updatedMediaUrl =
-      "https://res.cloudinary.com/test-cloud/image/upload/posts/updated.png";
-    const updatedMediaPublicId = "a39b7050-12fa-4f4d-971f-a6caf2f2c2d0";
+    const updatedMediaUrl = mediaUrl;
     service.updatePost.mockResolvedValue(
       makePost({
         authorId,
@@ -266,9 +372,6 @@ describe("Posts API", () => {
       .send({
         title: "Updated title",
         caption: "Updated caption",
-        mediaUrl: updatedMediaUrl,
-        mediaPublicId: updatedMediaPublicId,
-        mediaType: "image",
       });
 
     expect(response.status).toBe(200);
@@ -283,19 +386,11 @@ describe("Posts API", () => {
       {
         title: "Updated title",
         caption: "Updated caption",
-        mediaUrl: updatedMediaUrl,
-        mediaType: "image",
       }
-    );
-    expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
-      authorId,
-      "post-image",
-      updatedMediaPublicId,
-      updatedMediaUrl
     );
   });
 
-  it("rejects incomplete replacement media on post edits", async () => {
+  it("rejects replacement media on caption edits", async () => {
     const response = await request(app)
       .patch("/api/posts/607f1f77bcf86cd799439012")
       .set("Cookie", authorizationCookie())
@@ -339,6 +434,7 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "image",
+        copyrightConfirmed: true,
       });
 
     expect(response.status).toBe(403);
@@ -367,6 +463,7 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "video",
         caption: "A quick video from the park",
+        copyrightConfirmed: true,
       });
     const feed = await request(app)
       .get("/api/posts")
@@ -383,7 +480,7 @@ describe("Posts API", () => {
     expect(service.getFeed).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects unsupported media types and missing titles", async () => {
+  it("rejects unsupported media types and allows posts without titles", async () => {
     const unsupported = await request(app)
       .post("/api/posts")
       .set("Cookie", authorizationCookie())
@@ -392,6 +489,7 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "document",
+        copyrightConfirmed: true,
       });
     const missingTitle = await request(app)
       .post("/api/posts")
@@ -400,12 +498,11 @@ describe("Posts API", () => {
         mediaUrl,
         mediaPublicId,
         mediaType: "image",
+        copyrightConfirmed: true,
       });
 
     expect(unsupported.status).toBe(400);
-    expect(missingTitle.status).toBe(400);
-    expect(missingTitle.body.message).toBe("Validation failed");
-    expect(service.createPost).not.toHaveBeenCalled();
-    expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+    expect(missingTitle.status).toBe(201);
+    expect(service.createPost).toHaveBeenCalled();
   });
 });

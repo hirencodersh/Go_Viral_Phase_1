@@ -18,6 +18,7 @@ export const openApiDocument = {
     { name: "Profiles", description: "User profile and account role management" },
     { name: "Posts", description: "Create photo and video posts and view the feed" },
     { name: "Uploads", description: "Signed direct media uploads" },
+    { name: "Search", description: "Search public profiles and posts" },
   ],
   paths: {
     "/": {
@@ -263,6 +264,65 @@ export const openApiDocument = {
           "401": { $ref: "#/components/responses/UnauthorizedError" },
           "403": { $ref: "#/components/responses/AgeRestrictionError" },
           "500": { $ref: "#/components/responses/ServerError" },
+        },
+      },
+    },
+    "/api/search": {
+      get: {
+        tags: ["Search"],
+        summary: "Search people and posts",
+        description:
+          "Searches profile usernames and names, plus active post titles, captions, and hashtags.",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [
+          {
+            name: "q",
+            in: "query",
+            required: true,
+            schema: { type: "string", minLength: 2, maxLength: 80 },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Matching people and posts",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "message", "data"],
+                  properties: {
+                    success: { type: "boolean", example: true },
+                    message: { type: "string", example: "Search completed" },
+                    data: {
+                      type: "object",
+                      required: ["users", "posts"],
+                      properties: {
+                        users: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            required: ["id", "username", "fullName"],
+                            properties: {
+                              id: { type: "string" },
+                              username: { type: "string" },
+                              fullName: { type: "string" },
+                            },
+                          },
+                        },
+                        posts: {
+                          type: "array",
+                          items: { $ref: "#/components/schemas/Post" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          "400": { $ref: "#/components/responses/ValidationError" },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "403": { $ref: "#/components/responses/AgeRestrictionError" },
         },
       },
     },
@@ -524,6 +584,44 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/posts/{postId}/like": {
+      parameters: [
+        {
+          name: "postId",
+          in: "path",
+          required: true,
+          schema: { type: "string", pattern: "^[a-fA-F0-9]{24}$" },
+        },
+      ],
+      put: {
+        tags: ["Posts"],
+        summary: "Add Heat to a post",
+        description: "Adds one Heat from the authenticated user. Repeating this request does not add duplicate Heat.",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        responses: {
+          "200": {
+            description: "Heat added to post",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/PostHeatResponse" } } },
+          },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "404": { description: "Post not found" },
+        },
+      },
+      delete: {
+        tags: ["Posts"],
+        summary: "Remove Heat from a post",
+        description: "Removes the authenticated user's Heat from the post.",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        responses: {
+          "200": {
+            description: "Heat removed from post",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/PostHeatResponse" } } },
+          },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "404": { description: "Post not found" },
+        },
+      },
+    },
     "/api/posts/explore": {
       get: {
         tags: ["Posts"],
@@ -613,6 +711,8 @@ export const openApiDocument = {
           "id",
           "title",
           "caption",
+          "engagementCredits",
+          "isLiked",
           "mediaUrl",
           "mediaType",
           "createdAt",
@@ -621,7 +721,9 @@ export const openApiDocument = {
         properties: {
           id: { type: "string" },
           title: { type: "string", maxLength: 100 },
-          caption: { type: "string", maxLength: 500 },
+          caption: { type: "string", maxLength: 2200 },
+          engagementCredits: { type: "integer", minimum: 0 },
+          isLiked: { type: "boolean" },
           mediaUrl: { type: "string", format: "uri" },
           mediaType: { type: "string", enum: ["image", "video"] },
           createdAt: { type: "string", format: "date-time" },
@@ -666,6 +768,22 @@ export const openApiDocument = {
           success: { type: "boolean", example: true },
           message: { type: "string", example: "Post published successfully" },
           data: { $ref: "#/components/schemas/Post" },
+        },
+        PostHeatResponse: {
+          type: "object",
+          required: ["success", "message", "data"],
+          properties: {
+            success: { type: "boolean", example: true },
+            message: { type: "string" },
+            data: {
+              type: "object",
+              required: ["isLiked", "engagementCredits"],
+              properties: {
+                isLiked: { type: "boolean" },
+                engagementCredits: { type: "integer", minimum: 0 },
+              },
+            },
+          },
         },
       },
       ProfileUpdateRequest: {

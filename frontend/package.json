@@ -14,11 +14,13 @@
     "@tanstack/react-query": "^5.108.4",
     "axios": "^1.21.1",
     "bootstrap": "^5.3.9",
+    "emoji-picker-react": "^5.1.4",
+    "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",
-    "react-icons": "^5.7.0",
     "react-router-dom": "^7.18.6",
+    "video.js": "8.24.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

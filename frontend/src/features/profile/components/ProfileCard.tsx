@@ -1,4 +1,5 @@
 import type { UserProfile } from "../types/profile";
+import { Flame } from "lucide-react";
 import { ProfilePhotoUpload } from "./ProfilePhotoUpload";
 
 interface Props {
@@ -8,9 +9,28 @@ interface Props {
   onEdit: () => void;
   onLogout: () => void;
   logoutBusy: boolean;
+  postCount: number;
+  followersCount: number;
+  followingCount: number;
+  heat: number;
+  onFollowers: () => void;
+  onFollowing: () => void;
 }
 
-export function ProfileCard({ profile, photoBusy, onUpload, onEdit, onLogout, logoutBusy }: Props) {
+export function ProfileCard({
+  profile,
+  photoBusy,
+  onUpload,
+  onEdit,
+  onLogout,
+  logoutBusy,
+  postCount,
+  followersCount,
+  followingCount,
+  heat,
+  onFollowers,
+  onFollowing,
+}: Props) {
   return (
     <section className="profile-card profile-information" aria-labelledby="profile-information-title">
       <div className="profile-photo-column">
@@ -22,6 +42,12 @@ export function ProfileCard({ profile, photoBusy, onUpload, onEdit, onLogout, lo
         <h1 id="profile-information-title">{profile.username}</h1>
         <p className="profile-email">{profile.email}</p>
         <p className="profile-bio">{profile.bio || "No bio added yet."}</p>
+        <div className="profile-stats profile-stats-inline">
+          <div><strong>{postCount}</strong><span>Posts</span></div>
+          <button type="button" onClick={onFollowers}><strong>{followersCount}</strong><span>Followers</span></button>
+          <button type="button" onClick={onFollowing}><strong>{followingCount}</strong><span>Following</span></button>
+          <div><strong>{heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>
+        </div>
         <div className="profile-role-pills" aria-label="Selected account types">
           {profile.roles.map((role) => <span key={role}>{role === "fan" ? "Fan" : "Creator"}</span>)}
         </div>

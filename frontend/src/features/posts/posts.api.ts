@@ -2,19 +2,25 @@ import { apiClient } from "../../services/apiClient";
 import { uploadMediaToCloudinary } from "../../services/cloudinaryUpload";
 
 export const POST_TITLE_MAX_LENGTH = 100;
-export const POST_CAPTION_MAX_LENGTH = 500;
+export const POST_CAPTION_MAX_LENGTH = 2200;
+export const COPYRIGHT_TEXT =
+  "I own all rights to the audio, visuals and content in this upload.";
 
 export interface PostAuthor {
   id: string;
   username: string;
   fullName: string;
   profilePhoto: string;
+  roles: ("fan" | "creator")[];
 }
 
 export interface Post {
   id: string;
   title: string;
   caption: string;
+  hashtags: string[];
+  engagementCredits: number;
+  isLiked: boolean;
   mediaUrl: string;
   mediaType: "image" | "video";
   createdAt: string;
@@ -55,7 +61,12 @@ export const postsApi = {
   },
 
   async createPost(
-    input: { media: File; title: string; caption: string },
+    input: {
+      media: File;
+      title?: string;
+      caption: string;
+      copyrightConfirmed: true;
+    },
     onProgress?: (progress: number) => void
   ): Promise<Post> {
     const mediaType = input.media.type.startsWith("image/") ? "image" : "video";
@@ -72,6 +83,7 @@ export const postsApi = {
         mediaType,
         title: input.title,
         caption: input.caption,
+        copyrightConfirmed: input.copyrightConfirmed,
       }
     );
     return response.data.data;
@@ -79,27 +91,12 @@ export const postsApi = {
 
   async updatePost(
     postId: string,
-    input: { title: string; caption: string; media?: File },
-    onProgress?: (progress: number) => void
+    input: { caption: string }
   ): Promise<Post> {
-    const mediaType = input.media
-      ? input.media.type.startsWith("image/")
-        ? "image"
-        : "video"
-      : undefined;
-    const uploaded = input.media && mediaType
-      ? await uploadMediaToCloudinary(
-          input.media,
-          mediaType === "image" ? "post-image" : "post-video",
-          onProgress
-        )
-      : undefined;
     const response = await apiClient.patch<ApiEnvelope<Post>>(
       `/posts/${encodeURIComponent(postId)}`,
       {
-        title: input.title,
         caption: input.caption,
-        ...(uploaded && mediaType ? { ...uploaded, mediaType } : {}),
       }
     );
     return response.data.data;
@@ -107,5 +104,16 @@ export const postsApi = {
 
   async deletePost(postId: string): Promise<void> {
     await apiClient.delete(`/posts/${encodeURIComponent(postId)}`);
+  },
+
+  async setPostLike(
+    postId: string,
+    isLiked: boolean
+  ): Promise<{ isLiked: boolean; engagementCredits: number }> {
+    const url = `/posts/${encodeURIComponent(postId)}/like`;
+    const response = isLiked
+      ? await apiClient.put<ApiEnvelope<{ isLiked: boolean; engagementCredits: number }>>(url)
+      : await apiClient.delete<ApiEnvelope<{ isLiked: boolean; engagementCredits: number }>>(url);
+    return response.data.data;
   },
 };

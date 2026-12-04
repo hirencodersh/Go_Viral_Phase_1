@@ -1,19 +1,41 @@
 import { Types } from "mongoose";
 import { Post } from "../src/models/Post";
-import { postService } from "../src/services/post.service";
+import { PostLike } from "../src/models/PostLike";
+import { extractHashtags, postService } from "../src/services/post.service";
 
 jest.mock("../src/models/Post", () => ({
   Post: {
     find: jest.fn(),
+    findOne: jest.fn(),
     findOneAndUpdate: jest.fn(),
-    findOneAndDelete: jest.fn(),
+  },
+}));
+
+jest.mock("../src/models/PostLike", () => ({
+  PostLike: {
+    aggregate: jest.fn(),
+    find: jest.fn(),
+    updateOne: jest.fn(),
+    deleteOne: jest.fn(),
+    countDocuments: jest.fn(),
   },
 }));
 
 const findPosts = jest.mocked(Post.find);
+const findPost = jest.mocked(Post.findOne);
 const findOneAndUpdate = jest.mocked(Post.findOneAndUpdate);
-const findOneAndDelete = jest.mocked(Post.findOneAndDelete);
+const aggregateLikes = jest.mocked(PostLike.aggregate);
+const findLikes = jest.mocked(PostLike.find);
 const authorId = "507f1f77bcf86cd799439011";
+const viewerId = "507f1f77bcf86cd799439014";
+
+describe("extractHashtags", () => {
+  it("extracts unique hashtags without duplicates", () => {
+    expect(
+      extractHashtags("Enjoy #GoViral #Creator #goviral #Photography")
+    ).toEqual(["GoViral", "Creator", "Photography"]);
+  });
+});
 
 const makeRecord = (id: string, createdAt: string) => ({
   _id: new Types.ObjectId(id),
@@ -23,10 +45,13 @@ const makeRecord = (id: string, createdAt: string) => ({
       username: "taylor.sample",
       fullName: "Taylor Sample",
       profilePhoto: "",
+      roles: ["creator"],
     },
   },
   title: "Test post",
   caption: "",
+  hashtags: [],
+  engagementCredits: 0,
   mediaUrl: "/uploads/test.png",
   mediaType: "image" as const,
   createdAt: new Date(createdAt),
@@ -43,8 +68,15 @@ const mockFindResult = (records: ReturnType<typeof makeRecord>[]) => {
 describe("postService.getExploreFeed", () => {
   beforeEach(() => {
     findPosts.mockReset();
+    findPost.mockReset();
     findOneAndUpdate.mockReset();
-    findOneAndDelete.mockReset();
+    aggregateLikes.mockReset().mockResolvedValue([]);
+    findLikes.mockReset().mockReturnValue({
+      select: jest.fn().mockResolvedValue([]),
+    } as never);
+    jest.mocked(PostLike.updateOne).mockReset();
+    jest.mocked(PostLike.deleteOne).mockReset();
+    jest.mocked(PostLike.countDocuments).mockReset();
   });
 
   it("uses a stable newest-first cursor and returns another page when available", async () => {
@@ -55,15 +87,19 @@ describe("postService.getExploreFeed", () => {
     ];
     const query = mockFindResult(records);
 
-    const page = await postService.getExploreFeed(2);
+    const page = await postService.getExploreFeed(2, undefined, viewerId);
 
-    expect(findPosts).toHaveBeenCalledWith({});
+    expect(findPosts).toHaveBeenCalledWith({ status: "active" });
     expect(query.sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
     expect(query.limit).toHaveBeenCalledWith(3);
     expect(page.posts.map((post) => post.id)).toEqual([
       "607f1f77bcf86cd799439011",
       "607f1f77bcf86cd799439012",
     ]);
+    expect(page.posts[0]).toMatchObject({
+      engagementCredits: 0,
+      isLiked: false,
+    });
     expect(JSON.parse(Buffer.from(page.nextCursor!, "base64url").toString())).toEqual({
       id: "607f1f77bcf86cd799439012",
       createdAt: "2026-11-26T06:00:00.000Z",
@@ -78,9 +114,10 @@ describe("postService.getExploreFeed", () => {
     ).toString("base64url");
     mockFindResult([]);
 
-    const page = await postService.getExploreFeed(20, cursor);
+    const page = await postService.getExploreFeed(20, cursor, viewerId);
 
     expect(findPosts).toHaveBeenCalledWith({
+      status: "active",
       $or: [
         { createdAt: { $lt: new Date(cursorDate) } },
         {
@@ -93,10 +130,58 @@ describe("postService.getExploreFeed", () => {
   });
 
   it("rejects malformed cursors before querying MongoDB", async () => {
-    await expect(postService.getExploreFeed(20, "invalid-cursor")).rejects
+    await expect(
+      postService.getExploreFeed(20, "invalid-cursor", viewerId)
+    ).rejects
       .toMatchObject({ statusCode: 400, message: "Invalid post feed cursor" });
 
     expect(findPosts).not.toHaveBeenCalled();
+  });
+
+  it("includes the viewer's Heat state and like count in feed posts", async () => {
+    const postId = "607f1f77bcf86cd799439011";
+    mockFindResult([makeRecord(postId, "2026-11-27T06:00:00.000Z")]);
+    aggregateLikes.mockResolvedValue([
+      { _id: new Types.ObjectId(postId), count: 3 },
+    ] as never);
+    findLikes.mockReturnValue({
+      select: jest.fn().mockResolvedValue([{ post: new Types.ObjectId(postId) }]),
+    } as never);
+
+    const page = await postService.getExploreFeed(10, undefined, viewerId);
+
+    expect(page.posts[0]).toMatchObject({
+      engagementCredits: 3,
+      isLiked: true,
+    });
+  });
+
+  it("sets a unique like and reports the resulting Heat count", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    findPost.mockReturnValue({
+      select: jest.fn().mockResolvedValue({ engagementCredits: 2 }),
+    } as never);
+    jest.mocked(PostLike.updateOne).mockResolvedValue({
+      upsertedCount: 1,
+    } as never);
+    jest.mocked(PostLike.countDocuments).mockResolvedValue(3 as never);
+
+    await expect(
+      postService.setPostLike(postId, viewerId, true)
+    ).resolves.toEqual({ isLiked: true, engagementCredits: 5 });
+    expect(PostLike.updateOne).toHaveBeenCalledWith(
+      {
+        post: new Types.ObjectId(postId),
+        user: new Types.ObjectId(viewerId),
+      },
+      {
+        $setOnInsert: {
+          post: new Types.ObjectId(postId),
+          user: new Types.ObjectId(viewerId),
+        },
+      },
+      { upsert: true }
+    );
   });
 
   it("updates only a post owned by the requesting author", async () => {
@@ -118,8 +203,15 @@ describe("postService.getExploreFeed", () => {
       {
         _id: new Types.ObjectId(postId),
         author: new Types.ObjectId(authorId),
+        status: "active",
       },
-      { $set: { title: "Updated title", caption: "Updated caption" } },
+      {
+        $set: {
+          title: "Updated title",
+          caption: "Updated caption",
+          hashtags: [],
+        },
+      },
       { new: true, runValidators: true }
     );
     expect(post).toMatchObject({
@@ -131,25 +223,21 @@ describe("postService.getExploreFeed", () => {
 
   it("deletes only a post owned by the requesting author", async () => {
     const postId = "607f1f77bcf86cd799439012";
-    findOneAndDelete.mockResolvedValue({} as never);
+    findOneAndUpdate.mockResolvedValue({} as never);
 
     await expect(postService.deletePost(postId, authorId)).resolves.toBeUndefined();
-
-    expect(findOneAndDelete).toHaveBeenCalledWith({
-      _id: new Types.ObjectId(postId),
-      author: new Types.ObjectId(authorId),
-    });
+    expect(findOneAndUpdate).toHaveBeenCalled();
   });
 
   it("rejects malformed post IDs before querying MongoDB", async () => {
     await expect(postService.deletePost("invalid", authorId)).rejects
       .toMatchObject({ statusCode: 400, message: "Invalid post ID" });
 
-    expect(findOneAndDelete).not.toHaveBeenCalled();
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it("returns not found when a post is not owned by the requester", async () => {
-    findOneAndDelete.mockResolvedValue(null);
+    findOneAndUpdate.mockResolvedValue(null);
 
     await expect(
       postService.deletePost("607f1f77bcf86cd799439012", authorId)

@@ -7,7 +7,13 @@ interface Props {
 }
 
 export function AccountTypeSelector({ roles, busy, onSave }: Props) {
-  const selectedRole: UserRole = roles.includes("creator") ? "creator" : "fan";
+  const toggleRole = (role: UserRole) => {
+    const selected = roles.includes(role)
+      ? roles.filter((item) => item !== role)
+      : [...roles, role];
+    if (selected.length === 0) return;
+    void onSave(selected);
+  };
 
   return (
     <section className="profile-card account-type-card" aria-labelledby="account-type-title">
@@ -16,24 +22,26 @@ export function AccountTypeSelector({ roles, busy, onSave }: Props) {
         <p className="profile-section-copy">Choose how you want to use the platform. You can update your account type at any time.</p>
       </div>
       <div className="role-options" role="radiogroup" aria-labelledby="account-type-title">
-        {(["fan", "creator"] as const).map((role) => (
-          <label className="role-option" key={role}>
-            <input
-              type="radio"
-              name="account-type"
-              value={role}
-              checked={selectedRole === role}
-              disabled={busy}
-              onChange={() => void onSave([role])}
-            />
-            <span>
-              <strong>{role === "fan" ? "Fan" : "Creator"}</strong>
-              <small>{role === "fan"
-                ? "Follow creators, discover content, and interact with posts."
-                : "Create and publish content and build an audience."}</small>
-            </span>
-          </label>
-        ))}
+        {(["fan", "creator"] as const)
+          .filter((role) => role !== "fan" || !roles.includes("creator"))
+          .map((role) => (
+            <label className="role-option" key={role}>
+              <input
+                type="checkbox"
+                name="account-type"
+                value={role}
+                checked={roles.includes(role)}
+                disabled={busy}
+                onChange={() => toggleRole(role)}
+              />
+              <span>
+                <strong>{role === "fan" ? "Fan" : "Creator"}</strong>
+                <small>{role === "fan"
+                  ? "Follow creators, discover content, and interact with posts."
+                  : "Create and publish content and build an audience."}</small>
+              </span>
+            </label>
+          ))}
       </div>
     </section>
   );

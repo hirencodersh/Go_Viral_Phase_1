@@ -4,6 +4,8 @@ import { asyncHandler } from "../utils/asyncHandler";
 import { profileService } from "../services/profile.service";
 import { verifyUploadedAsset } from "../services/cloudinary.service";
 import { uploadedAssetSchema } from "../validators/media.validation";
+import { followService } from "../services/follow.service";
+import { postService } from "../services/post.service";
 
 const profilePhotoUrl = (storageKey: string, req: Parameters<RequestHandler>[0]) => {
   if (!storageKey) return "";
@@ -66,5 +68,93 @@ export const uploadProfilePhoto = asyncHandler(async (req, res) => {
     success: true,
     message: "Profile photo uploaded successfully",
     data: responseProfile(profile, req),
+  });
+});
+
+export const getPublicProfile = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const profile = await profileService.getPublicProfile(
+    req.auth.userId,
+    req.params.userId
+  );
+  res.status(200).json({
+    success: true,
+    message: "Profile fetched successfully",
+    data: {
+      ...profile,
+      profilePhoto: profilePhotoUrl(profile.profilePhoto, req),
+    },
+  });
+});
+
+export const getUserPosts = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const posts = await postService.getPostsByAuthor(
+    req.params.userId,
+    req.auth.userId
+  );
+  res.status(200).json({
+    success: true,
+    message: "User posts fetched successfully",
+    data: posts.map((post) => ({
+      ...post,
+      mediaUrl: profilePhotoUrl(post.mediaUrl, req),
+      author: {
+        ...post.author,
+        profilePhoto: post.author.profilePhoto
+          ? profilePhotoUrl(post.author.profilePhoto, req)
+          : "",
+      },
+    })),
+  });
+});
+
+export const followUser = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await followService.follow(req.auth.userId, req.params.userId);
+  res.status(200).json({
+    success: true,
+    message: "Creator followed successfully",
+    data,
+  });
+});
+
+export const unfollowUser = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await followService.unfollow(req.auth.userId, req.params.userId);
+  res.status(200).json({
+    success: true,
+    message: "Creator unfollowed successfully",
+    data,
+  });
+});
+
+export const getFollowStatus = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await followService.getStatus(req.auth.userId, req.params.userId);
+  res.status(200).json({
+    success: true,
+    message: "Follow status fetched successfully",
+    data,
+  });
+});
+
+export const getFollowers = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await followService.getFollowers(req.auth.userId, req.params.userId);
+  res.status(200).json({
+    success: true,
+    message: "Followers fetched successfully",
+    data,
+  });
+});
+
+export const getFollowing = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await followService.getFollowing(req.auth.userId, req.params.userId);
+  res.status(200).json({
+    success: true,
+    message: "Following fetched successfully",
+    data,
   });
 });

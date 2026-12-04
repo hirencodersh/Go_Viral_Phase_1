@@ -108,13 +108,13 @@ describe("User profile and role API", () => {
     expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["creator"]);
   });
 
-  it("rejects selecting both account types", async () => {
+  it("allows selecting Fan and Creator account types together", async () => {
     const response = await request(app)
       .patch("/api/users/roles")
       .set("Cookie", cookie())
       .send({ roles: ["fan", "creator"] });
-    expect(response.status).toBe(400);
-    expect(service.updateRoles).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["fan", "creator"]);
   });
 
   it("creates an authenticated upload signature for the requested purpose", async () => {

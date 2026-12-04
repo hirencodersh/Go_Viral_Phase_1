@@ -1,10 +1,15 @@
 import { useState } from "react";
-import { FiEdit2, FiTrash2 } from "react-icons/fi";
+import { Link } from "react-router-dom";
+import { Pencil, Trash2 } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { EditPostModal } from "./EditPostModal";
 import { postsApi } from "../posts.api";
 import type { Post } from "../posts.api";
+import { FollowButton } from "../../profile/components/FollowButton";
+import { PostDetailModal } from "./PostDetailModal";
+import { VideoPlayer } from "./VideoPlayer";
+import { PostHeatButton } from "./PostHeatButton";
 
 interface Props {
   post: Post;
@@ -19,6 +24,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const canManagePost = user?.id === post.author.id;
 
   const handleDelete = async () => {
@@ -45,15 +51,23 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             post.author.fullName.charAt(0).toUpperCase()
           )}
         </div>
-        <div className="post-author-details">
+        <Link className="post-author-details" to={`/profile/${post.author.id}`}>
           <strong>{post.author.fullName}</strong>
           <span>@{post.author.username}</span>
-        </div>
+        </Link>
         <time dateTime={post.createdAt}>
           {Number.isNaN(publishedAt.getTime())
             ? ""
             : publishedAt.toLocaleDateString()}
         </time>
+        {!canManagePost && (
+          <FollowButton
+            userId={post.author.id}
+            roles={post.author.roles || ["fan"]}
+            isFollowing={false}
+            compact
+          />
+        )}
         {canManagePost && (
           <div className="post-card-actions">
             <button
@@ -64,7 +78,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
               onClick={() => setIsEditOpen(true)}
               disabled={isDeleting}
             >
-              <FiEdit2 aria-hidden="true" />
+              <Pencil aria-hidden="true" />
             </button>
             <button
               className="icon-button post-card-action"
@@ -74,7 +88,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
               onClick={() => setIsDeleteConfirmOpen(true)}
               disabled={isDeleting}
             >
-              <FiTrash2 aria-hidden="true" />
+              <Trash2 aria-hidden="true" />
             </button>
           </div>
         )}
@@ -82,20 +96,53 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
 
       <div className="post-card-media">
         {post.mediaType === "video" ? (
-          <video src={post.mediaUrl} controls preload="metadata" playsInline />
+          <VideoPlayer
+            src={post.mediaUrl}
+            className="post-card-video"
+            paused={detailOpen}
+          />
         ) : (
-          <img src={post.mediaUrl} alt={post.title} loading="lazy" />
+          <button type="button" className="post-media-detail-button" onClick={() => setDetailOpen(true)}>
+            <img src={post.mediaUrl} alt="Post media" loading="lazy" />
+          </button>
         )}
       </div>
 
       <div className="post-card-content">
-        <h2>{post.title}</h2>
-        {post.caption && <p title={post.caption}>{post.caption}</p>}
+        {post.caption ? (
+          <p className="post-card-caption" title={post.caption}>
+            {post.caption}
+          </p>
+        ) : (
+          <p className="post-card-caption post-card-caption-empty">No caption</p>
+        )}
+        {post.hashtags?.length > 0 && (
+          <p className="post-card-hashtags">
+            {post.hashtags.map((tag) => `#${tag}`).join(" ")}
+          </p>
+        )}
+        {post.mediaType === "video" && (
+          <button
+            className="post-details-trigger"
+            type="button"
+            onClick={() => setDetailOpen(true)}
+          >
+            View post details
+          </button>
+        )}
       </div>
+      <PostHeatButton post={post} onUpdated={onUpdated} />
       {isEditOpen && (
         <EditPostModal
           post={post}
           onClose={() => setIsEditOpen(false)}
+          onUpdated={onUpdated}
+        />
+      )}
+      {detailOpen && (
+        <PostDetailModal
+          post={post}
+          onClose={() => setDetailOpen(false)}
           onUpdated={onUpdated}
         />
       )}
@@ -117,8 +164,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           >
             <h2 id="delete-post-title">Delete post?</h2>
             <p id="delete-post-description">
-              This will permanently delete this {post.mediaType} post. This
-              action cannot be undone.
+              Delete this post? This can't be undone.
             </p>
             {actionError && (
               <div className="form-alert" role="alert">

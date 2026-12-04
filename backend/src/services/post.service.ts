@@ -2,18 +2,25 @@ import { Types, type FilterQuery } from "mongoose";
 import { z } from "zod";
 import "../models/Profile";
 import { Post, type PostMediaType, type PostRecord } from "../models/Post";
+import { PostLike } from "../models/PostLike";
 import { AppError } from "../utils/AppError";
 
 interface CreatePostInput {
   authorId: string;
   mediaUrl: string;
   mediaType: PostMediaType;
-  title: string;
+  title?: string;
   caption: string;
+  rightsAttestation?: {
+    userId: string;
+    timestamp: Date;
+    ip: string;
+    textVersion: string;
+  };
 }
 
 interface UpdatePostInput {
-  title: string;
+  title?: string;
   caption: string;
   mediaUrl?: string;
   mediaType?: PostMediaType;
@@ -25,6 +32,7 @@ interface PopulatedAuthor {
     username: string;
     fullName: string;
     profilePhoto: string;
+    roles: ("fan" | "creator")[];
   } | null;
 }
 
@@ -32,6 +40,9 @@ interface PostEntry {
   id: string;
   title: string;
   caption: string;
+  hashtags: string[];
+  engagementCredits: number;
+  isLiked: boolean;
   mediaUrl: string;
   mediaType: PostMediaType;
   createdAt: string;
@@ -40,6 +51,7 @@ interface PostEntry {
     username: string;
     fullName: string;
     profilePhoto: string;
+    roles: ("fan" | "creator")[];
   };
 }
 
@@ -48,10 +60,30 @@ interface ExploreFeedPage {
   nextCursor: string | null;
 }
 
+export const extractHashtags = (caption: string): string[] => {
+  const matches = caption.matchAll(/(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]+)/gu);
+  const hashtags: string[] = [];
+  const seen = new Set<string>();
+
+  for (const match of matches) {
+    const hashtag = match[2];
+    const normalized = hashtag.toLocaleLowerCase();
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      hashtags.push(hashtag);
+    }
+  }
+
+  return hashtags;
+};
+
 const cursorPayloadSchema = z.object({
   id: z.string().regex(/^[a-f\d]{24}$/i),
   createdAt: z.string().datetime(),
 });
+
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const encodeCursor = (post: PostEntry): string =>
   Buffer.from(
@@ -74,8 +106,10 @@ const decodeCursor = (cursor: string) => {
 const toPostEntry = (post: {
   _id: Types.ObjectId;
   author: PopulatedAuthor | null;
-  title: string;
+  title?: string;
   caption: string;
+  hashtags: string[];
+  engagementCredits?: number;
   mediaUrl: string;
   mediaType: PostMediaType;
   createdAt: Date;
@@ -87,8 +121,11 @@ const toPostEntry = (post: {
 
   return {
     id: post._id.toString(),
-    title: post.title,
+    title: post.title || "",
     caption: post.caption,
+    hashtags: post.hashtags || [],
+    engagementCredits: post.engagementCredits || 0,
+    isLiked: false,
     mediaUrl: post.mediaUrl,
     mediaType: post.mediaType,
     createdAt: post.createdAt.toISOString(),
@@ -97,6 +134,7 @@ const toPostEntry = (post: {
       username: author.username,
       fullName: author.fullName,
       profilePhoto: author.profilePhoto || "",
+      roles: author.roles || ["fan"],
     },
   };
 };
@@ -104,7 +142,7 @@ const toPostEntry = (post: {
 const authorPopulation = {
   path: "author",
   select: "_id",
-  populate: { path: "profile", select: "username fullName profilePhoto" },
+  populate: { path: "profile", select: "username fullName profilePhoto roles" },
 };
 
 const getPostId = (postId: string): Types.ObjectId => {
@@ -114,14 +152,65 @@ const getPostId = (postId: string): Types.ObjectId => {
   return new Types.ObjectId(postId);
 };
 
+const getUserId = (userId: string): Types.ObjectId => {
+  if (!/^[a-f\d]{24}$/i.test(userId)) {
+    throw new AppError(400, "Invalid user ID");
+  }
+  return new Types.ObjectId(userId);
+};
+
+const addLikeState = async (
+  posts: PostEntry[],
+  viewerId: string
+): Promise<PostEntry[]> => {
+  if (posts.length === 0) return posts;
+
+  const postIds = posts.map((post) => new Types.ObjectId(post.id));
+  const viewerObjectId = getUserId(viewerId);
+  const [likeCounts, viewerLikes] = await Promise.all([
+    PostLike.aggregate<{ _id: Types.ObjectId; count: number }>([
+      { $match: { post: { $in: postIds } } },
+      { $group: { _id: "$post", count: { $sum: 1 } } },
+    ]),
+    PostLike.find({
+      post: { $in: postIds },
+      user: viewerObjectId,
+    }).select("post"),
+  ]);
+  const countsByPostId = new Map(
+    likeCounts.map((like) => [like._id.toString(), like.count])
+  );
+  const likedPostIds = new Set(
+    viewerLikes.map((like) => like.post.toString())
+  );
+
+  return posts.map((post) => ({
+    ...post,
+    engagementCredits:
+      post.engagementCredits + (countsByPostId.get(post.id) || 0),
+    isLiked: likedPostIds.has(post.id),
+  }));
+};
+
 export const postService = {
   async createPost(input: CreatePostInput): Promise<PostEntry> {
     const post = await Post.create({
       author: new Types.ObjectId(input.authorId),
       mediaUrl: input.mediaUrl,
       mediaType: input.mediaType,
-      title: input.title,
+      title: input.title || "",
       caption: input.caption,
+      hashtags: extractHashtags(input.caption),
+      engagementCredits: 0,
+      rightsAttestation: input.rightsAttestation
+        ? {
+            userId: new Types.ObjectId(input.rightsAttestation.userId),
+            timestamp: input.rightsAttestation.timestamp,
+            ip: input.rightsAttestation.ip,
+            textVersion: input.rightsAttestation.textVersion,
+          }
+        : undefined,
+      status: "active",
     });
     const populated = await post.populate<{ author: PopulatedAuthor | null }>(
       authorPopulation
@@ -134,39 +223,96 @@ export const postService = {
     authorId: string,
     input: UpdatePostInput
   ): Promise<PostEntry> {
+    const $set: Record<string, unknown> = {
+      caption: input.caption,
+      hashtags: extractHashtags(input.caption),
+    };
+    if (input.title !== undefined) $set.title = input.title;
     const post = await Post.findOneAndUpdate(
-      { _id: getPostId(postId), author: new Types.ObjectId(authorId) },
-      { $set: input },
+      {
+        _id: getPostId(postId),
+        author: new Types.ObjectId(authorId),
+        status: "active",
+      },
+      { $set },
       { new: true, runValidators: true }
     ).populate<{ author: PopulatedAuthor | null }>(authorPopulation);
 
     if (!post) throw new AppError(404, "Post not found");
-    return toPostEntry(post);
+    const [entry] = await addLikeState([toPostEntry(post)], authorId);
+    return entry;
+  },
+
+  async setPostLike(
+    postId: string,
+    userId: string,
+    isLiked: boolean
+  ): Promise<{ isLiked: boolean; engagementCredits: number }> {
+    const postObjectId = getPostId(postId);
+    const userObjectId = getUserId(userId);
+    const post = await Post.findOne({
+      _id: postObjectId,
+      status: "active",
+    }).select("engagementCredits");
+    if (!post) throw new AppError(404, "Post not found");
+
+    if (isLiked) {
+      try {
+        await PostLike.updateOne(
+          { post: postObjectId, user: userObjectId },
+          { $setOnInsert: { post: postObjectId, user: userObjectId } },
+          { upsert: true }
+        );
+      } catch (error) {
+        if (
+          typeof error !== "object" ||
+          error === null ||
+          !("code" in error) ||
+          error.code !== 11000
+        ) {
+          throw error;
+        }
+      }
+    } else {
+      await PostLike.deleteOne({ post: postObjectId, user: userObjectId });
+    }
+
+    const likeCount = await PostLike.countDocuments({ post: postObjectId });
+    return {
+      isLiked,
+      engagementCredits: (post.engagementCredits || 0) + likeCount,
+    };
   },
 
   async deletePost(postId: string, authorId: string): Promise<void> {
-    const post = await Post.findOneAndDelete({
-      _id: getPostId(postId),
-      author: new Types.ObjectId(authorId),
-    });
+    const post = await Post.findOneAndUpdate(
+      {
+        _id: getPostId(postId),
+        author: new Types.ObjectId(authorId),
+        status: "active",
+      },
+      { $set: { status: "deleted" } },
+      { new: true }
+    );
 
     if (!post) throw new AppError(404, "Post not found");
   },
 
-  async getFeed(): Promise<PostEntry[]> {
-    const posts = await Post.find()
+  async getFeed(viewerId: string): Promise<PostEntry[]> {
+    const posts = await Post.find({ status: "active" })
       .sort({ createdAt: -1, _id: -1 })
       .limit(50)
       .populate<{ author: PopulatedAuthor | null }>(authorPopulation);
 
-    return posts.map(toPostEntry);
+    return addLikeState(posts.map(toPostEntry), viewerId);
   },
 
   async getExploreFeed(
     limit: number,
-    cursor?: string
+    cursor: string | undefined,
+    viewerId: string
   ): Promise<ExploreFeedPage> {
-    const filter: FilterQuery<PostRecord> = {};
+    const filter: FilterQuery<PostRecord> = { status: "active" };
     if (cursor) {
       const position = decodeCursor(cursor);
       const createdAt = new Date(position.createdAt);
@@ -184,7 +330,10 @@ export const postService = {
       .limit(limit + 1)
       .populate<{ author: PopulatedAuthor | null }>(authorPopulation);
     const hasMore = records.length > limit;
-    const posts = records.slice(0, limit).map(toPostEntry);
+    const posts = await addLikeState(
+      records.slice(0, limit).map(toPostEntry),
+      viewerId
+    );
 
     return {
       posts,
@@ -192,5 +341,85 @@ export const postService = {
         ? encodeCursor(posts[posts.length - 1])
         : null,
     };
+  },
+
+  async getPostsByAuthor(authorId: string, viewerId: string): Promise<PostEntry[]> {
+    if (!/^[a-f\d]{24}$/i.test(authorId)) {
+      throw new AppError(400, "Invalid user ID");
+    }
+    const posts = await Post.find({
+      author: new Types.ObjectId(authorId),
+      status: "active",
+    })
+      .sort({ createdAt: -1, _id: -1 })
+      .populate<{ author: PopulatedAuthor | null }>(authorPopulation);
+    return addLikeState(posts.map(toPostEntry), viewerId);
+  },
+
+  async searchPosts(
+    query: string,
+    viewerId: string,
+    limit = 5
+  ): Promise<PostEntry[]> {
+    const matcher = new RegExp(escapeRegex(query), "i");
+    const posts = await Post.find({
+      status: "active",
+      $or: [
+        { title: matcher },
+        { caption: matcher },
+        { hashtags: matcher },
+      ],
+    })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit)
+      .populate<{ author: PopulatedAuthor | null }>(authorPopulation);
+
+    return addLikeState(posts.map(toPostEntry), viewerId);
+  },
+
+  async getPost(postId: string, viewerId: string): Promise<PostEntry> {
+    if (!/^[a-f\d]{24}$/i.test(postId)) {
+      throw new AppError(400, "Invalid post ID");
+    }
+    const post = await Post.findOne({
+      _id: new Types.ObjectId(postId),
+      status: "active",
+    }).populate<{ author: PopulatedAuthor | null }>(authorPopulation);
+    if (!post) throw new AppError(404, "Post not found");
+    const [entry] = await addLikeState([toPostEntry(post)], viewerId);
+    return entry;
+  },
+
+  async getHeat(authorId: string): Promise<number> {
+    const result = await Post.aggregate<{ heat: number }>([
+      {
+        $match: {
+          author: new Types.ObjectId(authorId),
+          status: "active",
+        },
+      },
+      {
+        $lookup: {
+          from: PostLike.collection.name,
+          localField: "_id",
+          foreignField: "post",
+          as: "likes",
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          heat: {
+            $sum: {
+              $add: [
+                { $ifNull: ["$engagementCredits", 0] },
+                { $size: "$likes" },
+              ],
+            },
+          },
+        },
+      },
+    ]);
+    return result[0]?.heat || 0;
   },
 };

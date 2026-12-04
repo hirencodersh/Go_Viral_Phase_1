@@ -15,5 +15,10 @@ export const profileUpdateSchema = z.object({
 export const rolesUpdateSchema = z.object({
   roles: z
     .array(z.enum(["fan", "creator"]))
-    .length(1, "Select exactly one account type"),
+    .min(1, "Select at least one account type")
+    .max(2, "Select only Fan and/or Creator")
+    .refine(
+      (roles) => new Set(roles).size === roles.length,
+      "Account types cannot be duplicated"
+    ),
 });

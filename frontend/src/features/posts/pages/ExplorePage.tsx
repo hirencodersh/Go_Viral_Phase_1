@@ -1,11 +1,12 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
-import { FiCompass, FiGrid, FiLogOut, FiUser } from "react-icons/fi";
+import { Compass, Grid2X2, LogOut, UserRound } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { PostCard } from "../components/PostCard";
 import { postsApi, type Post } from "../posts.api";
+import { SearchBar } from "../../search/SearchBar";
 
 export function ExplorePage() {
   const { user, logout } = useAuth();
@@ -98,6 +99,7 @@ export function ExplorePage() {
           <span className="brand-symbol">s</span>
           <span>socially</span>
         </Link>
+        <SearchBar />
         <div className="header-account-actions">
           <Link className="header-account-link" to="/profile">
             {user?.profilePhoto && failedAvatar !== user.profilePhoto ? (
@@ -121,7 +123,7 @@ export function ExplorePage() {
             aria-label="Log out"
             title="Log out"
           >
-            <FiLogOut aria-hidden="true" />
+            <LogOut aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -130,15 +132,15 @@ export function ExplorePage() {
         <aside className="dashboard-sidebar">
           <nav aria-label="Main navigation">
             <Link className="nav-item" to="/dashboard">
-              <FiGrid aria-hidden="true" />
+              <Grid2X2 aria-hidden="true" />
               <span>Home</span>
             </Link>
             <Link className="nav-item nav-item-active" to="/explore" aria-current="page">
-              <FiCompass aria-hidden="true" />
+              <Compass aria-hidden="true" />
               <span>Explore</span>
             </Link>
             <Link className="nav-item" to="/profile">
-              <FiUser aria-hidden="true" />
+              <UserRound aria-hidden="true" />
               <span>Profile</span>
             </Link>
           </nav>
@@ -151,7 +153,7 @@ export function ExplorePage() {
               <h1>Explore</h1>
               <p>Photos and videos shared by the Socially community.</p>
             </div>
-            <FiCompass className="welcome-decoration" aria-hidden="true" />
+            <Compass className="welcome-decoration" aria-hidden="true" />
           </section>
 
           {logoutError && (
@@ -191,7 +193,7 @@ export function ExplorePage() {
             {!isLoading && !error && posts.length === 0 && (
               <div className="empty-feed">
                 <span className="empty-feed-icon">
-                  <FiCompass aria-hidden="true" />
+                  <Compass aria-hidden="true" />
                 </span>
                 <h3>No posts yet</h3>
                 <p>When people share photos or videos, you’ll find them here.</p>

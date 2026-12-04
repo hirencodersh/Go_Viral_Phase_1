@@ -52,8 +52,10 @@ const profileSchema = new Schema<ProfileRecord>(
       default: ["fan"],
       validate: {
         validator: (roles: string[]) =>
-          roles.length === 1,
-        message: "Exactly one account type is required.",
+          roles.length >= 1 &&
+          roles.length <= 2 &&
+          new Set(roles).size === roles.length,
+        message: "Select one or both supported account types without duplicates.",
       },
     },
   },
@@ -72,4 +74,6 @@ profileSchema.index(
 export const Profile = mongoose.model<ProfileRecord>("Profile", profileSchema);
 
 export const normalizeUserRoles = (roles: UserRole[] | undefined): UserRole[] =>
-  roles?.includes("creator") ? ["creator"] : ["fan"];
+  roles?.length
+    ? Array.from(new Set(roles))
+    : ["fan"];

@@ -57,6 +57,7 @@ function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/profile/:userId" element={<ProfilePage />} />
           </Route>
           <Route path="/index.html" element={<IndexPageRedirect />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />

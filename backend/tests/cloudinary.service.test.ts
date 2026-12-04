@@ -55,9 +55,9 @@ describe("Cloudinary media uploads", () => {
       cloudName: "test-cloud",
       apiKey: "test-key",
       folder: `social-media-platform/${userId}/posts`,
-      allowedFormats: ["jpg", "png", "webp"],
+      allowedFormats: ["jpg", "jpeg", "png", "webp"],
       resourceType: "image",
-      maxBytes: 50 * 1024 * 1024,
+      maxBytes: 10 * 1024 * 1024,
     });
     expect(signature.publicId).toMatch(
       new RegExp(`^social-media-platform/${userId}/posts/[\\w-]+$`)
@@ -115,6 +115,58 @@ describe("Cloudinary media uploads", () => {
     expect(destroy).not.toHaveBeenCalled();
   });
 
+  it("accepts videos longer than five minutes and without duration metadata", async () => {
+    const videoPublicId =
+      "social-media-platform/507f1f77bcf86cd799439011/posts/video";
+    const videoUrl =
+      "https://res.cloudinary.com/test-cloud/video/upload/social-media-platform/507f1f77bcf86cd799439011/posts/video.mp4";
+    resource.mockResolvedValue({
+      public_id: videoPublicId,
+      resource_type: "video",
+      secure_url: videoUrl,
+      format: "mp4",
+      bytes: 100 * 1024 * 1024,
+      duration: 900,
+    });
+
+    await expect(
+      verifyUploadedAsset(userId, "post-video", videoPublicId, videoUrl)
+    ).resolves.toBe(videoUrl);
+
+    resource.mockResolvedValue({
+      public_id: videoPublicId,
+      resource_type: "video",
+      secure_url: videoUrl,
+      format: "mp4",
+      bytes: 100 * 1024 * 1024,
+    });
+
+    await expect(
+      verifyUploadedAsset(userId, "post-video", videoPublicId, videoUrl)
+    ).resolves.toBe(videoUrl);
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
+  it("accepts a numeric-string duration returned for a valid video", async () => {
+    const videoPublicId =
+      "social-media-platform/507f1f77bcf86cd799439011/posts/short-video";
+    const videoUrl =
+      "https://res.cloudinary.com/test-cloud/video/upload/social-media-platform/507f1f77bcf86cd799439011/posts/short-video.mp4";
+    resource.mockResolvedValue({
+      public_id: videoPublicId,
+      resource_type: "video",
+      secure_url: videoUrl,
+      format: "mp4",
+      bytes: 19 * 1024 * 1024,
+      duration: "15.424",
+    });
+
+    await expect(
+      verifyUploadedAsset(userId, "post-video", videoPublicId, videoUrl)
+    ).resolves.toBe(videoUrl);
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
   it("removes Cloudinary assets that exceed the signed purpose's size limit", async () => {
     resource.mockResolvedValue({
       public_id: publicId,
@@ -122,7 +174,7 @@ describe("Cloudinary media uploads", () => {
       resource_type: "image",
       secure_url: secureUrl,
       format: "png",
-      bytes: 51 * 1024 * 1024,
+      bytes: 11 * 1024 * 1024,
     });
     destroy.mockResolvedValue({ result: "ok" });
 

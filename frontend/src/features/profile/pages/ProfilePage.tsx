@@ -1,18 +1,32 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { FiArrowLeft } from "react-icons/fi";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Flame } from "lucide-react";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { profileService } from "../services/profileService";
-import type { UserProfile, UserRole } from "../types/profile";
+import type {
+  PublicUserProfile,
+  UserProfile,
+  UserRole,
+} from "../types/profile";
 import { ProfileCard } from "../components/ProfileCard";
 import { EditProfileModal } from "../components/EditProfileModal";
 import { AccountTypeSelector } from "../components/AccountTypeSelector";
+import { FollowButton } from "../components/FollowButton";
+import { FollowListModal } from "../components/FollowListModal";
+import type { Post } from "../../posts/posts.api";
+import { PostDetailModal } from "../../posts/components/PostDetailModal";
 
 export function ProfilePage() {
   const { logout, updateUser } = useAuth();
   const navigate = useNavigate();
+  const { userId } = useParams<{ userId: string }>();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [publicProfile, setPublicProfile] = useState<PublicUserProfile | null>(null);
+  const [ownStats, setOwnStats] = useState<PublicUserProfile | null>(null);
+  const [profilePosts, setProfilePosts] = useState<Post[]>([]);
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [followList, setFollowList] = useState<"followers" | "following" | null>(null);
   const [loading, setLoading] = useState(true);
   const [editOpen, setEditOpen] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -22,22 +36,42 @@ export function ProfilePage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    profileService.getProfile()
-      .then((currentProfile) => {
-        setProfile(currentProfile);
-        updateUser({
-          id: currentProfile._id,
-          _id: currentProfile._id,
-          username: currentProfile.username,
-          email: currentProfile.email,
-          profilePhoto: currentProfile.profilePhoto,
-          bio: currentProfile.bio,
-          roles: currentProfile.roles,
-        });
-      })
+    setLoading(true);
+    setError(null);
+    const request = userId
+      ? Promise.all([
+          profileService.getPublicProfile(userId),
+          profileService.getUserPosts(userId),
+        ]).then(([nextPublicProfile, posts]) => {
+          setPublicProfile(nextPublicProfile);
+          setProfilePosts(posts);
+        })
+      : profileService.getProfile()
+          .then((currentProfile) => {
+            setProfile(currentProfile);
+            setPublicProfile(null);
+            updateUser({
+              id: currentProfile._id,
+              _id: currentProfile._id,
+              username: currentProfile.username,
+              email: currentProfile.email,
+              profilePhoto: currentProfile.profilePhoto,
+              bio: currentProfile.bio,
+              roles: currentProfile.roles,
+            });
+            return Promise.all([
+              profileService.getUserPosts(currentProfile._id),
+              profileService.getPublicProfile(currentProfile._id),
+            ]).then(([posts, stats]) => {
+              setOwnStats(stats);
+              setProfilePosts(posts);
+            });
+          })
+
+    request
       .catch((caught) => setError(getApiErrorMessage(caught)))
       .finally(() => setLoading(false));
-  }, [updateUser]);
+  }, [updateUser, userId]);
 
   const saveProfile = async (input: { username: string; bio: string }) => {
     setProfileBusy(true);
@@ -65,6 +99,30 @@ export function ProfilePage() {
       setError(getApiErrorMessage(caught));
     } finally {
       setRoleBusy(false);
+    }
+  };
+
+  const handleProfilePostUpdated = (updatedPost: Post) => {
+    const previousPost = profilePosts.find((post) => post.id === updatedPost.id);
+    const heatDelta = previousPost
+      ? updatedPost.engagementCredits - previousPost.engagementCredits
+      : 0;
+    setProfilePosts((current) =>
+      current.map((post) => post.id === updatedPost.id ? updatedPost : post)
+    );
+    setSelectedPost(updatedPost);
+
+    if (heatDelta !== 0) {
+      setOwnStats((current) =>
+        current && profile && updatedPost.author.id === profile._id
+          ? { ...current, heat: current.heat + heatDelta }
+          : current
+      );
+      setPublicProfile((current) =>
+        current && updatedPost.author.id === current._id
+          ? { ...current, heat: current.heat + heatDelta }
+          : current
+      );
     }
   };
 
@@ -102,25 +160,137 @@ export function ProfilePage() {
   return (
     <main className="profile-page">
       <header className="profile-page-header">
-        <Link to="/dashboard" className="profile-back"><FiArrowLeft aria-hidden="true" /> Back to dashboard</Link>
+        <Link to="/dashboard" className="profile-back"><ArrowLeft aria-hidden="true" /> Back to dashboard</Link>
       </header>
       <div className="profile-page-content">
-        <section className="profile-page-heading">
-          <span className="eyebrow">Your account</span>
-          <h1>Profile settings</h1>
-          <p>Make your profile yours and choose how you want to be part of the community.</p>
-        </section>
         {error && <div className="profile-notice profile-notice-error" role="alert">{error}</div>}
+        {publicProfile && (
+          <>
+            <section className="profile-card profile-information public-profile-card">
+              <div className="profile-photo-column">
+                {publicProfile.profilePhoto ? (
+                  <img className="profile-photo" src={publicProfile.profilePhoto} alt={`${publicProfile.username}'s profile`} />
+                ) : (
+                  <div className="profile-photo profile-photo-default" aria-label={`${publicProfile.username}'s default avatar`}>
+                    {publicProfile.username.charAt(0).toUpperCase()}
+                  </div>
+                )}
+              </div>
+              <div className="profile-details">
+                <span className="eyebrow">Profile</span>
+                <h1>{publicProfile.username}</h1>
+                <p className="profile-bio">{publicProfile.bio || "No bio added yet."}</p>
+                <div className="profile-stats">
+                  <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
+                  <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
+                  <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
+                  <div><strong>{publicProfile.heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>
+                </div>
+                {!publicProfile.isOwnProfile && (
+                  <FollowButton
+                    userId={publicProfile._id}
+                    roles={publicProfile.roles}
+                    isFollowing={publicProfile.isFollowing}
+                    onChanged={(isFollowing) =>
+                      setPublicProfile((current) => current
+                        ? {
+                            ...current,
+                            isFollowing,
+                            followersCount: current.isFollowing === isFollowing
+                              ? current.followersCount
+                              : current.followersCount + (isFollowing ? 1 : -1),
+                          }
+                        : current)
+                    }
+                  />
+                )}
+              </div>
+            </section>
+          </>
+        )}
         {profile && (
           <>
-            <ProfileCard profile={profile} photoBusy={photoBusy} onUpload={uploadPhoto}
-              onEdit={() => setEditOpen(true)} onLogout={handleLogout} logoutBusy={logoutBusy} />
-            <AccountTypeSelector roles={profile.roles} busy={roleBusy} onSave={saveRoles} />
+            {ownStats ? (
+              <ProfileCard
+                profile={profile}
+                photoBusy={photoBusy}
+                onUpload={uploadPhoto}
+                onEdit={() => setEditOpen(true)}
+                onLogout={handleLogout}
+                logoutBusy={logoutBusy}
+                postCount={ownStats.postCount}
+                followersCount={ownStats.followersCount}
+                followingCount={ownStats.followingCount}
+                heat={ownStats.heat}
+                onFollowers={() => setFollowList("followers")}
+                onFollowing={() => setFollowList("following")}
+              />
+            ) : (
+              <ProfileCard
+                profile={profile}
+                photoBusy={photoBusy}
+                onUpload={uploadPhoto}
+                onEdit={() => setEditOpen(true)}
+                onLogout={handleLogout}
+                logoutBusy={logoutBusy}
+                postCount={0}
+                followersCount={0}
+                followingCount={0}
+                heat={0}
+                onFollowers={() => setFollowList("followers")}
+                onFollowing={() => setFollowList("following")}
+              />
+            )}
             {editOpen && (
               <EditProfileModal profile={profile} busy={profileBusy}
                 onClose={() => setEditOpen(false)} onSave={saveProfile} />
             )}
           </>
+        )}
+        {(publicProfile || profile) && (
+          <section className="profile-post-grid-section" aria-labelledby="profile-posts-title">
+            <div className="profile-post-tabs" role="tablist" aria-label="Profile content">
+              <span className="profile-post-tab profile-post-tab-active" role="tab" aria-selected="true">Posts</span>
+            </div>
+            {profilePosts.length === 0 ? (
+              <p className="posts-status">No posts yet.</p>
+            ) : (
+              <div className="profile-post-grid">
+                {profilePosts.map((post) => (
+                  <button
+                    type="button"
+                    className="profile-post-grid-item"
+                    key={post.id}
+                    onClick={() => setSelectedPost(post)}
+                    aria-label="Open post details"
+                  >
+                    {post.mediaType === "video" ? (
+                      <video src={post.mediaUrl} muted preload="metadata" />
+                    ) : (
+                      <img src={post.mediaUrl} alt="Post media" loading="lazy" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        {profile && (
+          <AccountTypeSelector roles={profile.roles} busy={roleBusy} onSave={saveRoles} />
+        )}
+        {followList && (profile || publicProfile) && (
+          <FollowListModal
+            userId={publicProfile?._id || profile?._id || ""}
+            mode={followList}
+            onClose={() => setFollowList(null)}
+          />
+        )}
+        {selectedPost && (
+          <PostDetailModal
+            post={selectedPost}
+            onClose={() => setSelectedPost(null)}
+            onUpdated={handleProfilePostUpdated}
+          />
         )}
       </div>
     </main>

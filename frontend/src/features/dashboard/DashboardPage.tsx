@@ -1,19 +1,22 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import {
-  FiCompass,
-  FiGrid,
-  FiHeart,
-  FiLogOut,
-  FiPlusSquare,
-  FiSearch,
-} from "react-icons/fi";
-import { Link, useNavigate } from "react-router-dom";
+  Compass,
+  Grid2X2,
+  Heart,
+  LogOut,
+  SquarePlus,
+} from "lucide-react";
+import {
+  Link,
+  useNavigate,
+} from "react-router-dom";
 import { getApiErrorMessage } from "../auth/auth.api";
 import { useAuth } from "../auth/hooks/useAuth";
 import { CreatePostModal } from "../posts/components/CreatePostModal";
 import { PostCard } from "../posts/components/PostCard";
 import { postsApi, type Post } from "../posts/posts.api";
+import { SearchBar } from "../search/SearchBar";
 
 const stories = [
   { initials: "AM", name: "Amara", tone: "rose" },
@@ -93,14 +96,7 @@ export function DashboardPage() {
           <span className="brand-symbol">s</span>
           <span>socially</span>
         </Link>
-        <label className="search-box">
-          <FiSearch aria-hidden="true" />
-          <input
-            type="search"
-            aria-label="Search people and posts"
-            placeholder="Search people and posts"
-          />
-        </label>
+        <SearchBar />
         <div className="header-account-actions">
           <Link className="header-account-link" to="/profile">
             {user?.profilePhoto && failedAvatar !== user.profilePhoto ? (
@@ -124,7 +120,7 @@ export function DashboardPage() {
             aria-label="Log out"
             title="Log out"
           >
-            <FiLogOut aria-hidden="true" />
+            <LogOut aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -133,11 +129,11 @@ export function DashboardPage() {
         <aside className="dashboard-sidebar">
           <nav aria-label="Main navigation">
             <Link className="nav-item nav-item-active" to="/dashboard">
-              <FiGrid aria-hidden="true" />
+              <Grid2X2 aria-hidden="true" />
               <span>Home</span>
             </Link>
             <Link className="nav-item" to="/explore">
-              <FiCompass aria-hidden="true" />
+              <Compass aria-hidden="true" />
               <span>Explore</span>
             </Link>
             {canCreatePosts && (
@@ -146,12 +142,12 @@ export function DashboardPage() {
                 type="button"
                 onClick={() => setCreatePostOpen(true)}
               >
-                <FiPlusSquare aria-hidden="true" />
+                <SquarePlus aria-hidden="true" />
                 <span>Create post</span>
               </button>
             )}
             <button className="nav-item" type="button" disabled title="Coming soon">
-              <FiHeart aria-hidden="true" />
+              <Heart aria-hidden="true" />
               <span>Activity</span>
             </button>
           </nav>
@@ -173,7 +169,7 @@ export function DashboardPage() {
                   type="button"
                   onClick={() => setCreatePostOpen(true)}
                 >
-                  <FiPlusSquare aria-hidden="true" />
+                  <SquarePlus aria-hidden="true" />
                   Create a post
                 </button>
               )}
@@ -237,7 +233,7 @@ export function DashboardPage() {
             {!postsLoading && !postsError && posts.length === 0 && (
               <div className="empty-feed">
                 <span className="empty-feed-icon">
-                  <FiHeart aria-hidden="true" />
+                  <Heart aria-hidden="true" />
                 </span>
                 <h3>Your feed is ready</h3>
                 <p>
