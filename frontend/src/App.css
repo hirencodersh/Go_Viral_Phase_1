@@ -1382,9 +1382,11 @@
 .post-author-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .post-author-details { display: grid; gap: 3px; min-width: 0; }
 .post-author-details strong { overflow: hidden; color: #263b2d; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.post-author-details span, .post-card-header time { color: var(--color-muted); font-size: 11px; }
-.post-card-header time { margin-left: auto; }
+.post-author-details span { color: var(--color-muted); font-size: 11px; }
 .post-card-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+.post-card-header > .follow-button-wrap,
+.post-card-header > .post-card-actions { margin-left: auto; }
+.post-card-date { display: block; margin-top: 8px; color: var(--color-muted); font-size: 11px; }
 .post-card-actions .post-card-action { width: 32px; height: 32px; border-radius: 8px; }
 .post-card-actions .post-card-action svg { font-size: 15px; }
 .post-card-media { display: grid; place-items: center; overflow: hidden; padding: 12px; background: #f0f3f1; }
@@ -1482,7 +1484,6 @@
   .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .profile-post-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .post-card-header { flex-wrap: wrap; }
-  .post-card-header time { margin-left: 0; }
   .post-card-media img, .post-card-media video { max-height: 320px; }
   .post-card-media .video-player .video-js { min-height: 160px; }
 }
@@ -1756,3 +1757,6 @@
     justify-items: center;
   }
 }
+
+.profile-dashboard-layout { align-items: start; margin-top: 20px; }
+.profile-dashboard-layout > .profile-page { min-height: calc(100vh - 60px); }

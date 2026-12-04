@@ -16,11 +16,15 @@ import { FollowButton } from "../components/FollowButton";
 import { FollowListModal } from "../components/FollowListModal";
 import type { Post } from "../../posts/posts.api";
 import { PostDetailModal } from "../../posts/components/PostDetailModal";
+import { CreatePostModal } from "../../posts/components/CreatePostModal";
+import { MainHeader } from "../../dashboard/MainHeader";
+import { MainSidebar } from "../../dashboard/MainSidebar";
 
 export function ProfilePage() {
-  const { logout, updateUser } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const navigate = useNavigate();
   const { userId } = useParams<{ userId: string }>();
+  const canCreatePosts = user?.roles.includes("creator") ?? false;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [publicProfile, setPublicProfile] = useState<PublicUserProfile | null>(null);
   const [ownStats, setOwnStats] = useState<PublicUserProfile | null>(null);
@@ -34,6 +38,7 @@ export function ProfilePage() {
   const [roleBusy, setRoleBusy] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [createPostOpen, setCreatePostOpen] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -126,6 +131,25 @@ export function ProfilePage() {
     }
   };
 
+  const handlePostCreated = (post: Post) => {
+    if (post.author.id === user?.id) {
+      setProfilePosts((current) => [
+        post,
+        ...current.filter((item) => item.id !== post.id),
+      ]);
+      setOwnStats((current) =>
+        current ? { ...current, postCount: current.postCount + 1 } : current
+      );
+      setPublicProfile((current) =>
+        current && current._id === post.author.id
+          ? { ...current, postCount: current.postCount + 1 }
+          : current
+      );
+    }
+    setCreatePostOpen(false);
+    setError(null);
+  };
+
   const uploadPhoto = async (file: File) => {
     setPhotoBusy(true);
     setError(null);
@@ -155,14 +179,38 @@ export function ProfilePage() {
     }
   };
 
-  if (loading) return <main className="route-loading">Loading profile…</main>;
+  if (loading) {
+    return (
+      <div className="dashboard-shell profile-shell">
+        <MainHeader user={user} onLogout={handleLogout} logoutBusy={logoutBusy} />
+        <div className="dashboard-layout profile-dashboard-layout">
+          <MainSidebar
+            activePage="profile"
+            canCreatePosts={canCreatePosts}
+            onCreatePost={() => setCreatePostOpen(true)}
+          />
+          <main className="profile-page">
+            <p className="route-loading">Loading profile…</p>
+          </main>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <main className="profile-page">
-      <header className="profile-page-header">
-        <Link to="/dashboard" className="profile-back"><ArrowLeft aria-hidden="true" /> Back to dashboard</Link>
-      </header>
-      <div className="profile-page-content">
+    <div className="dashboard-shell profile-shell">
+      <MainHeader user={user} onLogout={handleLogout} logoutBusy={logoutBusy} />
+      <div className="dashboard-layout profile-dashboard-layout">
+        <MainSidebar
+          activePage="profile"
+          canCreatePosts={canCreatePosts}
+          onCreatePost={() => setCreatePostOpen(true)}
+        />
+        <main className="profile-page">
+          <header className="profile-page-header">
+            <Link to="/dashboard" className="profile-back"><ArrowLeft aria-hidden="true" /> Back to dashboard</Link>
+          </header>
+          <div className="profile-page-content">
         {error && <div className="profile-notice profile-notice-error" role="alert">{error}</div>}
         {publicProfile && (
           <>
@@ -292,7 +340,15 @@ export function ProfilePage() {
             onUpdated={handleProfilePostUpdated}
           />
         )}
+          </div>
+        </main>
       </div>
-    </main>
+      {canCreatePosts && createPostOpen && (
+        <CreatePostModal
+          onClose={() => setCreatePostOpen(false)}
+          onCreated={handlePostCreated}
+        />
+      )}
+    </div>
   );
 }

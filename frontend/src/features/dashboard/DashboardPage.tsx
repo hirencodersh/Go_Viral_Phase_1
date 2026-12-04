@@ -1,22 +1,17 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
 import {
-  Compass,
-  Grid2X2,
   Heart,
-  LogOut,
   SquarePlus,
 } from "lucide-react";
-import {
-  Link,
-  useNavigate,
-} from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../auth/auth.api";
 import { useAuth } from "../auth/hooks/useAuth";
 import { CreatePostModal } from "../posts/components/CreatePostModal";
 import { PostCard } from "../posts/components/PostCard";
 import { postsApi, type Post } from "../posts/posts.api";
-import { SearchBar } from "../search/SearchBar";
+import { MainHeader } from "./MainHeader";
+import { MainSidebar } from "./MainSidebar";
 
 const stories = [
   { initials: "AM", name: "Amara", tone: "rose" },
@@ -30,7 +25,6 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const canCreatePosts = user?.roles.includes("creator") ?? false;
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState<string | null>(null);
@@ -91,67 +85,15 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-shell">
-      <header className="dashboard-header">
-        <Link className="brand" to="/dashboard">
-          <span className="brand-symbol">s</span>
-          <span>socially</span>
-        </Link>
-        <SearchBar />
-        <div className="header-account-actions">
-          <Link className="header-account-link" to="/profile">
-            {user?.profilePhoto && failedAvatar !== user.profilePhoto ? (
-              <img
-                className="header-account-avatar"
-                src={user.profilePhoto}
-                alt=""
-                onError={() => setFailedAvatar(user.profilePhoto || null)}
-              />
-            ) : (
-              <span className="header-account-avatar header-account-initial" aria-hidden="true">
-                {user?.fullName.charAt(0).toUpperCase()}
-              </span>
-            )}
-            <strong className="header-account-name">{user?.fullName}</strong>
-          </Link>
-          <button
-            className="icon-button logout-button"
-            onClick={handleLogout}
-            type="button"
-            aria-label="Log out"
-            title="Log out"
-          >
-            <LogOut aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+      <MainHeader user={user} onLogout={handleLogout} />
 
       <div className="dashboard-layout">
-        <aside className="dashboard-sidebar">
-          <nav aria-label="Main navigation">
-            <Link className="nav-item nav-item-active" to="/dashboard">
-              <Grid2X2 aria-hidden="true" />
-              <span>Home</span>
-            </Link>
-            <Link className="nav-item" to="/explore">
-              <Compass aria-hidden="true" />
-              <span>Explore</span>
-            </Link>
-            {canCreatePosts && (
-              <button
-                className="nav-item"
-                type="button"
-                onClick={() => setCreatePostOpen(true)}
-              >
-                <SquarePlus aria-hidden="true" />
-                <span>Create post</span>
-              </button>
-            )}
-            <button className="nav-item" type="button" disabled title="Coming soon">
-              <Heart aria-hidden="true" />
-              <span>Activity</span>
-            </button>
-          </nav>
-        </aside>
+        <MainSidebar
+          activePage="home"
+          canCreatePosts={canCreatePosts}
+          onCreatePost={() => setCreatePostOpen(true)}
+          showActivity
+        />
 
         <main className="dashboard-main">
           <section className="welcome-panel">

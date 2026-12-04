@@ -17,9 +17,19 @@ interface Props {
   onDeleted: (postId: string) => void;
 }
 
+const formatPostCreatedAt = (date: Date): string => {
+  if (Number.isNaN(date.getTime())) return "";
+
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getDate())}:${pad(date.getMonth() + 1)}:${String(
+    date.getFullYear()
+  ).slice(-2)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 export function PostCard({ post, onUpdated, onDeleted }: Props) {
   const { user } = useAuth();
   const publishedAt = new Date(post.createdAt);
+  const publishedAtText = formatPostCreatedAt(publishedAt);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -55,11 +65,6 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           <strong>{post.author.fullName}</strong>
           <span>@{post.author.username}</span>
         </Link>
-        <time dateTime={post.createdAt}>
-          {Number.isNaN(publishedAt.getTime())
-            ? ""
-            : publishedAt.toLocaleDateString()}
-        </time>
         {!canManagePost && (
           <FollowButton
             userId={post.author.id}
@@ -102,9 +107,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             paused={detailOpen}
           />
         ) : (
-          <button type="button" className="post-media-detail-button" onClick={() => setDetailOpen(true)}>
-            <img src={post.mediaUrl} alt="Post media" loading="lazy" />
-          </button>
+          <img src={post.mediaUrl} alt="Post media" loading="lazy" />
         )}
       </div>
 
@@ -121,15 +124,18 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             {post.hashtags.map((tag) => `#${tag}`).join(" ")}
           </p>
         )}
-        {post.mediaType === "video" && (
-          <button
-            className="post-details-trigger"
-            type="button"
-            onClick={() => setDetailOpen(true)}
-          >
-            View post details
-          </button>
+        {publishedAtText && (
+          <time className="post-card-date" dateTime={post.createdAt}>
+            {publishedAtText}
+          </time>
         )}
+        <button
+          className="post-details-trigger"
+          type="button"
+          onClick={() => setDetailOpen(true)}
+        >
+          View post details
+        </button>
       </div>
       <PostHeatButton post={post} onUpdated={onUpdated} />
       {isEditOpen && (

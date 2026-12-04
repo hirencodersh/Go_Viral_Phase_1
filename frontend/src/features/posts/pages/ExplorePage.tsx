@@ -1,16 +1,19 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
-import { Compass, Grid2X2, LogOut, UserRound } from "lucide-react";
+import { Compass } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { PostCard } from "../components/PostCard";
 import { postsApi, type Post } from "../posts.api";
-import { SearchBar } from "../../search/SearchBar";
+import { CreatePostModal } from "../components/CreatePostModal";
+import { MainHeader } from "../../dashboard/MainHeader";
+import { MainSidebar } from "../../dashboard/MainSidebar";
 
 export function ExplorePage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const canCreatePosts = user?.roles.includes("creator") ?? false;
   const [posts, setPosts] = useState<Post[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -18,7 +21,7 @@ export function ExplorePage() {
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
+  const [createPostOpen, setCreatePostOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,59 +95,22 @@ export function ExplorePage() {
     setPosts((current) => current.filter((post) => post.id !== postId));
   };
 
+  const handlePostCreated = (post: Post) => {
+    setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
+    setError(null);
+    setCreatePostOpen(false);
+  };
+
   return (
     <div className="dashboard-shell">
-      <header className="dashboard-header">
-        <Link className="brand" to="/dashboard">
-          <span className="brand-symbol">s</span>
-          <span>socially</span>
-        </Link>
-        <SearchBar />
-        <div className="header-account-actions">
-          <Link className="header-account-link" to="/profile">
-            {user?.profilePhoto && failedAvatar !== user.profilePhoto ? (
-              <img
-                className="header-account-avatar"
-                src={user.profilePhoto}
-                alt=""
-                onError={() => setFailedAvatar(user.profilePhoto || null)}
-              />
-            ) : (
-              <span className="header-account-avatar header-account-initial" aria-hidden="true">
-                {user?.fullName.charAt(0).toUpperCase()}
-              </span>
-            )}
-            <strong className="header-account-name">{user?.fullName}</strong>
-          </Link>
-          <button
-            className="icon-button logout-button"
-            onClick={handleLogout}
-            type="button"
-            aria-label="Log out"
-            title="Log out"
-          >
-            <LogOut aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+      <MainHeader user={user} onLogout={handleLogout} />
 
       <div className="dashboard-layout">
-        <aside className="dashboard-sidebar">
-          <nav aria-label="Main navigation">
-            <Link className="nav-item" to="/dashboard">
-              <Grid2X2 aria-hidden="true" />
-              <span>Home</span>
-            </Link>
-            <Link className="nav-item nav-item-active" to="/explore" aria-current="page">
-              <Compass aria-hidden="true" />
-              <span>Explore</span>
-            </Link>
-            <Link className="nav-item" to="/profile">
-              <UserRound aria-hidden="true" />
-              <span>Profile</span>
-            </Link>
-          </nav>
-        </aside>
+        <MainSidebar
+          activePage="explore"
+          canCreatePosts={canCreatePosts}
+          onCreatePost={() => setCreatePostOpen(true)}
+        />
 
         <main className="dashboard-main">
           <section className="welcome-panel explore-welcome">
@@ -229,6 +195,12 @@ export function ExplorePage() {
           </section>
         </main>
       </div>
+      {canCreatePosts && createPostOpen && (
+        <CreatePostModal
+          onClose={() => setCreatePostOpen(false)}
+          onCreated={handlePostCreated}
+        />
+      )}
     </div>
   );
 }
