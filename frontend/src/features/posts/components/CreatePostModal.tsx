@@ -3,7 +3,6 @@ import EmojiPicker from "emoji-picker-react";
 import { Smile, X } from "lucide-react";
 import {
   POST_CAPTION_MAX_LENGTH,
-  COPYRIGHT_TEXT,
   postsApi,
   type Post,
 } from "../posts.api";
@@ -25,8 +24,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
-  const [copyrightError, setCopyrightError] = useState<string | null>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const captionInputRef = useRef<HTMLTextAreaElement>(null);
   const detectedHashtags = Array.from(
@@ -111,12 +108,8 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
         : null;
     setMediaError(nextMediaError);
     setCaptionError(nextCaptionError);
-    const nextCopyrightError = copyrightConfirmed
-      ? null
-      : "Confirm that you own the rights to this upload.";
-    setCopyrightError(nextCopyrightError);
 
-    if (!media || nextCaptionError || nextCopyrightError) return;
+    if (!media || nextCaptionError) return;
 
     setIsSubmitting(true);
     setUploadProgress(0);
@@ -265,28 +258,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
               Hashtags: {detectedHashtags.map((tag) => `#${tag}`).join(" ")}
             </div>
           )}
-
-          <label className="copyright-confirmation">
-            <input
-              type="checkbox"
-              checked={copyrightConfirmed}
-              onChange={(event) => {
-                setCopyrightConfirmed(event.target.checked);
-                setCopyrightError(null);
-              }}
-              disabled={isSubmitting}
-            />
-            <span>{COPYRIGHT_TEXT}</span>
-          </label>
-          {copyrightError && (
-            <span className="field-error" role="alert">
-              {copyrightError}
-            </span>
-          )}
-
-          <div className="create-post-content-notice" role="note">
-            No sexually explicit content or nudity.
-          </div>
 
           {error && (
             <div className="form-alert" role="alert">
