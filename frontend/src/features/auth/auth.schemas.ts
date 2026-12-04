@@ -39,7 +39,7 @@ export const registerSchema = z
     email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254, "Email must be 254 characters or fewer"),
     dateOfBirth: dateOfBirthSchema,
     password: passwordSchema,
-    confirmPassword: z.string(),
+    confirmPassword: passwordSchema,
     termsAccepted: z.boolean().refine((accepted) => accepted, "You must agree to the Terms and Conditions"),
   })
   .refine((value) => value.password === value.confirmPassword, {
