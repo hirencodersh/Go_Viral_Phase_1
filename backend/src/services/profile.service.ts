@@ -9,6 +9,7 @@ import { PostLike } from "../models/PostLike";
 import { Follow } from "../models/Follow";
 import { AppError } from "../utils/AppError";
 import { Types } from "mongoose";
+import { CONTENT_POLICY_TEXT, CONTENT_POLICY_VERSION } from "./contentPolicy";
 
 export interface ProfileData {
   _id: string;
@@ -111,7 +112,33 @@ export const profileService = {
     }
   },
 
-  async updateRoles(userId: string, roles: UserRole[]): Promise<ProfileData> {
+  async updateRoles(
+    userId: string,
+    roles: UserRole[],
+    contentPolicyConfirmed: boolean,
+    clientIp: string
+  ): Promise<ProfileData> {
+    if (roles.includes("creator")) {
+      if (contentPolicyConfirmed !== true) {
+        throw new AppError(400, "Content policy confirmation is required");
+      }
+      await User.updateOne(
+        { _id: userId },
+        {
+          $set: {
+            creatorContentPolicyConsent: {
+              userId: new Types.ObjectId(userId),
+              consentStatus: true,
+              timestamp: new Date(),
+              ip: clientIp,
+              text: CONTENT_POLICY_TEXT,
+              textVersion: CONTENT_POLICY_VERSION,
+            },
+          },
+        }
+      );
+    }
+
     const profile = await Profile.findOneAndUpdate(
       { user: userId },
       { roles },

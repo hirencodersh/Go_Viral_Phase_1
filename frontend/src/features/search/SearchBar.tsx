@@ -185,6 +185,7 @@ export function SearchBar() {
           post={selectedPost}
           onClose={() => setSelectedPost(null)}
           onUpdated={handlePostUpdated}
+          onDeleted={() => setSelectedPost(null)}
         />
       )}
     </>

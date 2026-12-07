@@ -66,6 +66,7 @@ export const postsApi = {
       title?: string;
       caption: string;
       copyrightConfirmed: true;
+      contentPolicyConfirmed: true;
     },
     onProgress?: (progress: number) => void
   ): Promise<Post> {
@@ -84,6 +85,7 @@ export const postsApi = {
         title: input.title,
         caption: input.caption,
         copyrightConfirmed: input.copyrightConfirmed,
+        contentPolicyConfirmed: input.contentPolicyConfirmed,
       }
     );
     return response.data.data;

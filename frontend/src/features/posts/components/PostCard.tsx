@@ -17,6 +17,8 @@ interface Props {
   onDeleted: (postId: string) => void;
 }
 
+const CAPTION_PREVIEW_LENGTH = 240;
+
 const formatPostCreatedAt = (date: Date): string => {
   if (Number.isNaN(date.getTime())) return "";
 
@@ -35,6 +37,8 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
+  const hasLongCaption = post.caption.length > CAPTION_PREVIEW_LENGTH;
   const canManagePost = user?.id === post.author.id;
 
   const handleDelete = async () => {
@@ -104,6 +108,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           <VideoPlayer
             src={post.mediaUrl}
             className="post-card-video"
+            fluid={false}
             paused={detailOpen}
           />
         ) : (
@@ -113,12 +118,24 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
 
       <div className="post-card-content">
         {post.caption ? (
-          <p className="post-card-caption" title={post.caption}>
-            {post.caption}
-          </p>
-        ) : (
-          <p className="post-card-caption post-card-caption-empty">No caption</p>
-        )}
+          <>
+            <p className="post-card-caption">
+              {hasLongCaption && !captionExpanded
+                ? `${post.caption.slice(0, CAPTION_PREVIEW_LENGTH).trimEnd()}…`
+                : post.caption}
+            </p>
+            {hasLongCaption && (
+              <button
+                className="post-caption-toggle"
+                type="button"
+                aria-expanded={captionExpanded}
+                onClick={() => setCaptionExpanded((expanded) => !expanded)}
+              >
+                {captionExpanded ? "Read less" : "Read more"}
+              </button>
+            )}
+          </>
+        ) : null}
         {post.hashtags?.length > 0 && (
           <p className="post-card-hashtags">
             {post.hashtags.map((tag) => `#${tag}`).join(" ")}
@@ -150,6 +167,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           post={post}
           onClose={() => setDetailOpen(false)}
           onUpdated={onUpdated}
+          onDeleted={onDeleted}
         />
       )}
       {isDeleteConfirmOpen && (

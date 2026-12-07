@@ -8,6 +8,9 @@ export const createPostSchema = uploadedAssetSchema.extend({
   copyrightConfirmed: z.literal(true, {
     error: "Copyright confirmation is required",
   }),
+  contentPolicyConfirmed: z.literal(true, {
+    error: "Content policy confirmation is required",
+  }),
 });
 
 export const updatePostSchema = z.object({

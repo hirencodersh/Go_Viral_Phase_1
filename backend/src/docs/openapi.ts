@@ -1,4 +1,4 @@
-export const openApiDocument = {
+﻿export const openApiDocument = {
   openapi: "3.0.3",
   info: {
     title: "Social Media Platform API",
@@ -64,7 +64,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Register an account",
         description:
-          "Creates an account, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 10 characters.",
+          "Creates an account, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 20 characters.",
         requestBody: {
           required: true,
           content: {
@@ -112,7 +112,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Log in",
         description:
-          "Verifies credentials, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 10 characters. Setting `rememberMe` to true extends the session to 30 days; otherwise it is a browser-session cookie.",
+          "Verifies credentials, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 20 characters. Setting `rememberMe` to true extends the session to 30 days; otherwise it is a browser-session cookie.",
         requestBody: {
           required: true,
           content: {
@@ -187,7 +187,7 @@ export const openApiDocument = {
         tags: ["Authentication"],
         summary: "Reset a password with an emailed token",
         description:
-          "The reset token is single-use and expires after 15 minutes. Passwords must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
+          "The reset token is single-use and expires after 15 minutes. Passwords must be 8 to 20 characters and no more than 72 UTF-8 bytes.",
         requestBody: {
           required: true,
           content: {
@@ -484,6 +484,8 @@ export const openApiDocument = {
                   "mediaType",
                   "title",
                   "caption",
+                  "copyrightConfirmed",
+                  "contentPolicyConfirmed",
                 ],
                 properties: {
                   mediaUrl: { type: "string", format: "uri" },
@@ -491,6 +493,8 @@ export const openApiDocument = {
                   mediaType: { type: "string", enum: ["image", "video"] },
                   title: { type: "string", minLength: 1, maxLength: 100 },
                   caption: { type: "string", minLength: 1, maxLength: 500 },
+                  copyrightConfirmed: { type: "boolean", enum: [true] },
+                  contentPolicyConfirmed: { type: "boolean", enum: [true] },
                 },
               },
             },
@@ -799,6 +803,7 @@ export const openApiDocument = {
         required: ["roles"],
         properties: {
           roles: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["fan", "creator"] } },
+          contentPolicyConfirmed: { type: "boolean", description: "Required when roles include creator." },
         },
       },
       PublicUser: {
@@ -840,14 +845,14 @@ export const openApiDocument = {
           password: {
             type: "string",
             minLength: 8,
-            maxLength: 10,
-            description: "Must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
+            maxLength: 20,
+            description: "Must be 8 to 20 characters and no more than 72 UTF-8 bytes.",
             format: "password",
           },
           confirmPassword: {
             type: "string",
             minLength: 8,
-            maxLength: 10,
+            maxLength: 20,
             format: "password",
           },
           termsAccepted: {
@@ -865,8 +870,8 @@ export const openApiDocument = {
           password: {
             type: "string",
             minLength: 8,
-            maxLength: 10,
-            description: "Must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
+            maxLength: 20,
+            description: "Must be 8 to 20 characters and no more than 72 UTF-8 bytes.",
             format: "password",
           },
           rememberMe: {
@@ -891,14 +896,14 @@ export const openApiDocument = {
           password: {
             type: "string",
             minLength: 8,
-            maxLength: 10,
-            description: "Must be 8 to 10 characters and no more than 72 UTF-8 bytes.",
+            maxLength: 20,
+            description: "Must be 8 to 20 characters and no more than 72 UTF-8 bytes.",
             format: "password",
           },
           confirmPassword: {
             type: "string",
             minLength: 8,
-            maxLength: 10,
+            maxLength: 20,
             format: "password",
           },
         },

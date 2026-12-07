@@ -8,9 +8,10 @@ interface Props {
   userId: string;
   mode: "followers" | "following";
   onClose: () => void;
+  onFollowChanged?: (userId: string, isFollowing: boolean, previousFollowing: boolean) => void;
 }
 
-export function FollowListModal({ userId, mode, onClose }: Props) {
+export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Props) {
   const [users, setUsers] = useState<ProfileUserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +68,9 @@ export function FollowListModal({ userId, mode, onClose }: Props) {
                   userId={item.id}
                   roles={item.roles}
                   isFollowing={item.isFollowing}
+                  onChanged={(isFollowing, previousFollowing) =>
+                    onFollowChanged?.(item.id, isFollowing, previousFollowing)
+                  }
                   compact
                 />
               </div>

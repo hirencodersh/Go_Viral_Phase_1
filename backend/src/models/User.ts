@@ -1,5 +1,17 @@
 import mongoose, { Schema } from "mongoose";
 
+const creatorContentPolicyConsentSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    consentStatus: { type: Boolean, required: true },
+    timestamp: { type: Date, required: true },
+    ip: { type: String, required: true, trim: true, maxlength: 128 },
+    text: { type: String, required: true, trim: true, maxlength: 256 },
+    textVersion: { type: String, required: true, trim: true, maxlength: 64 },
+  },
+  { _id: false }
+);
+
 const userSchema = new Schema(
   {
     email: {
@@ -25,6 +37,10 @@ const userSchema = new Schema(
     termsVersion: {
       type: String,
       required: true,
+    },
+    creatorContentPolicyConsent: {
+      type: creatorContentPolicyConsentSchema,
+      required: false,
     },
     password: {
       type: String,

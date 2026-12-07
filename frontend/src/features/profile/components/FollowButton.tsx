@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getApiErrorMessage } from "../../auth/auth.api";
+import { useAuth } from "../../auth/hooks/useAuth";
 import { profileService } from "../services/profileService";
 import type { UserRole } from "../types/profile";
 
@@ -7,7 +8,7 @@ interface Props {
   userId: string;
   roles: UserRole[];
   isFollowing: boolean;
-  onChanged?: (isFollowing: boolean) => void;
+  onChanged?: (isFollowing: boolean, previousFollowing: boolean) => void;
   compact?: boolean;
 }
 
@@ -18,31 +19,44 @@ export function FollowButton({
   onChanged,
   compact = false,
 }: Props) {
-  const [following, setFollowing] = useState(isFollowing);
+  const { user } = useAuth();
+  const isSelf = user?.id === userId;
+  const [following, setFollowing] = useState(isFollowing && !isSelf);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const actionVersion = useRef(0);
+  const latestIsFollowing = useRef(isFollowing);
   const canFollow = roles.includes("creator");
 
   useEffect(() => {
-    setFollowing(isFollowing);
-    if (!canFollow) return;
+    latestIsFollowing.current = isFollowing;
+  }, [isFollowing]);
+
+  useEffect(() => {
+    actionVersion.current += 1;
+    setFollowing(isSelf ? false : latestIsFollowing.current);
+    setError(null);
+    if (!canFollow || isSelf) return;
+
+    const version = actionVersion.current;
     let active = true;
     profileService.getFollowStatus(userId)
       .then((result) => {
-        if (active) {
+        if (active && actionVersion.current === version) {
           setFollowing(result.isFollowing);
         }
       })
       .catch(() => undefined);
     return () => { active = false; };
-  }, [canFollow, isFollowing, onChanged, userId]);
+  }, [canFollow, isSelf, userId]);
 
   const toggle = async () => {
-    if (busy || !canFollow) return;
+    if (busy || !canFollow || isSelf) return;
+    actionVersion.current += 1;
     const previous = following;
     setError(null);
     setFollowing(!previous);
-    onChanged?.(!previous);
+    onChanged?.(!previous, previous);
     setBusy(true);
     try {
       const result = previous
@@ -51,7 +65,7 @@ export function FollowButton({
       setFollowing(result.isFollowing);
     } catch (caught) {
       setFollowing(previous);
-      onChanged?.(previous);
+      onChanged?.(previous, !previous);
       setError(getApiErrorMessage(caught));
     } finally {
       setBusy(false);
@@ -66,10 +80,11 @@ export function FollowButton({
           compact ? "button-compact" : ""
         }`}
         onClick={toggle}
-        disabled={busy || !canFollow}
-        title={!canFollow ? "Fan accounts cannot be followed" : undefined}
+        disabled={busy || !canFollow || isSelf}
+        aria-pressed={following}
+        title={isSelf ? "You can't follow yourself" : !canFollow ? "Fan accounts cannot be followed" : undefined}
       >
-        {busy ? "Updating…" : following ? "Following" : "Follow"}
+        {following ? "Following" : "Follow"}
       </button>
       {error && <span className="follow-button-error" role="alert">{error}</span>}
     </span>

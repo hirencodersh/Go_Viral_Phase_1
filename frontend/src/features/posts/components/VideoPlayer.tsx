@@ -8,6 +8,7 @@ interface Props {
   sourceType?: string;
   className?: string;
   paused?: boolean;
+  fluid?: boolean;
 }
 
 function getSourceType(src: string, sourceType?: string): string | undefined {
@@ -24,6 +25,7 @@ export function VideoPlayer({
   sourceType,
   className,
   paused = false,
+  fluid = true,
 }: Props) {
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<VideoJsPlayer | null>(null);
@@ -55,7 +57,7 @@ export function VideoPlayer({
         player = createPlayer(videoElement, {
           autoplay: false,
           controls: true,
-          fluid: true,
+          fluid,
           muted: false,
           playsinline: true,
           preload: "metadata",
@@ -83,7 +85,7 @@ export function VideoPlayer({
       player?.dispose();
       playerRef.current = null;
     };
-  }, [src, sourceType]);
+  }, [fluid, src, sourceType]);
 
   useEffect(() => {
     if (paused) playerRef.current?.pause();

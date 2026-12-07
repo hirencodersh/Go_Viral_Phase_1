@@ -4,7 +4,7 @@ import {
   Heart,
   SquarePlus,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../auth/auth.api";
 import { useAuth } from "../auth/hooks/useAuth";
 import { CreatePostModal } from "../posts/components/CreatePostModal";
@@ -23,6 +23,7 @@ const stories = [
 export function DashboardPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const canCreatePosts = user?.roles.includes("creator") ?? false;
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -30,6 +31,13 @@ export function DashboardPage() {
   const [postsError, setPostsError] = useState<string | null>(null);
   const [feedRetry, setFeedRetry] = useState(0);
   const [createPostOpen, setCreatePostOpen] = useState(false);
+  const showWelcome =
+    (location.state as { showWelcome?: boolean } | null)?.showWelcome === true;
+
+  useEffect(() => {
+    if (!showWelcome) return;
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, navigate, showWelcome]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,7 +104,7 @@ export function DashboardPage() {
         />
 
         <main className="dashboard-main">
-          <section className="welcome-panel">
+          {showWelcome && <section className="welcome-panel">
             <div>
               <span className="eyebrow">Your space, your pace</span>
               <h1>Good to see you, {user?.fullName.split(" ")[0]}.</h1>
@@ -119,7 +127,7 @@ export function DashboardPage() {
             <span className="welcome-decoration" aria-hidden="true">
               ✳
             </span>
-          </section>
+          </section>}
 
           {logoutError && (
             <div className="form-alert" role="alert">

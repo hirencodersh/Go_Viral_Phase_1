@@ -19,6 +19,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [media, setMedia] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [caption, setCaption] = useState("");
+  const [contentPolicyConfirmed, setContentPolicyConfirmed] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +111,10 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setCaptionError(nextCaptionError);
 
     if (!media || nextCaptionError) return;
+    if (!contentPolicyConfirmed) {
+      setError("Content policy confirmation is required.");
+      return;
+    }
 
     setIsSubmitting(true);
     setUploadProgress(0);
@@ -119,6 +124,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           media,
           caption: caption.trim(),
           copyrightConfirmed: true,
+          contentPolicyConfirmed: true,
         },
         setUploadProgress
       );
@@ -258,6 +264,17 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
               Hashtags: {detectedHashtags.map((tag) => `#${tag}`).join(" ")}
             </div>
           )}
+
+          <label className="copyright-confirmation">
+            <input
+              type="checkbox"
+              checked={contentPolicyConfirmed}
+              onChange={(event) => setContentPolicyConfirmed(event.target.checked)}
+              disabled={isSubmitting}
+              required
+            />
+            <span>I confirm that I will not upload sexually explicit content or nudity.</span>
+          </label>
 
           {error && (
             <div className="form-alert" role="alert">

@@ -32,6 +32,7 @@ export function ProfileCard({
   onFollowing,
 }: Props) {
   const activeRole = profile.roles.includes("creator") ? "Creator" : "Fan";
+  const isCreator = profile.roles.includes("creator");
 
   return (
     <section className="profile-card profile-information" aria-labelledby="profile-information-title">
@@ -46,9 +47,9 @@ export function ProfileCard({
         <p className="profile-bio">{profile.bio || "No bio added yet."}</p>
         <div className="profile-stats profile-stats-inline">
           <div><strong>{postCount}</strong><span>Posts</span></div>
-          <button type="button" onClick={onFollowers}><strong>{followersCount}</strong><span>Followers</span></button>
+          {isCreator && <button type="button" onClick={onFollowers}><strong>{followersCount}</strong><span>Followers</span></button>}
           <button type="button" onClick={onFollowing}><strong>{followingCount}</strong><span>Following</span></button>
-          <div><strong>{heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>
+          {isCreator && <div><strong>{heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>}
         </div>
         <div className="profile-role-pills" aria-label="Selected account type">
           <span>{activeRole}</span>

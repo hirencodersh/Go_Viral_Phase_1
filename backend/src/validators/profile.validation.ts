@@ -21,4 +21,13 @@ export const rolesUpdateSchema = z.object({
       (roles) => new Set(roles).size === roles.length,
       "Account types cannot be duplicated"
     ),
+  contentPolicyConfirmed: z.boolean().optional(),
+}).superRefine((input, context) => {
+  if (input.roles.includes("creator") && input.contentPolicyConfirmed !== true) {
+    context.addIssue({
+      code: "custom",
+      path: ["contentPolicyConfirmed"],
+      message: "Content policy confirmation is required to become a creator",
+    });
+  }
 });

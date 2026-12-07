@@ -2,7 +2,7 @@ import type { RequestHandler } from "express";
 import { z } from "zod";
 
 const PASSWORD_MAX_LENGTH_MESSAGE =
-  "Password maximum length is 10 characters.";
+  "Password maximum length is 20 characters.";
 const EMAIL_MAX_LENGTH_MESSAGE = "Email must be 254 characters or fewer";
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
@@ -16,7 +16,7 @@ const emailSchema = z
 const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters")
-  .max(10, PASSWORD_MAX_LENGTH_MESSAGE)
+  .max(20, PASSWORD_MAX_LENGTH_MESSAGE)
   .refine(
     (password) => Buffer.byteLength(password, "utf8") <= 72,
     "Password must not exceed 72 bytes"

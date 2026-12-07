@@ -130,8 +130,9 @@ export function RegisterPage() {
             label="Password"
             type="password"
             autoComplete="new-password"
-            placeholder="8 to 10 characters"
+            placeholder="8 to 20 characters"
             minLength={8}
+            maxLength={20}
             showPasswordToggle
             {...register("password")}
             error={errors.password?.message}
@@ -142,6 +143,7 @@ export function RegisterPage() {
             autoComplete="new-password"
             placeholder="Enter your password again"
             minLength={8}
+            maxLength={20}
             showPasswordToggle
             {...register("confirmPassword")}
             error={errors.confirmPassword?.message}

@@ -28,7 +28,7 @@ export function LoginPage() {
     setSubmitError(null);
     try {
       await login(values);
-      navigate("/dashboard", { replace: true });
+      navigate("/dashboard", { replace: true, state: { showWelcome: true } });
     } catch (error) {
       if (isAgeRestrictedError(error)) {
         navigate("/dashboard/age-restricted", { replace: true });
@@ -76,8 +76,9 @@ export function LoginPage() {
             label="Password"
             type="password"
             autoComplete="current-password"
-            placeholder="8 to 10 characters"
+            placeholder="8 to 20 characters"
             minLength={8}
+            maxLength={20}
             showPasswordToggle
             {...register("password")}
             error={errors.password?.message}

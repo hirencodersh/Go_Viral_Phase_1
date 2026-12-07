@@ -4,17 +4,20 @@ import type { UserRole } from "../types/profile";
 interface Props {
   roles: UserRole[];
   busy: boolean;
-  onSave: (roles: UserRole[]) => Promise<void>;
+  onSave: (roles: UserRole[], contentPolicyConfirmed?: boolean) => Promise<boolean>;
 }
+
+const CREATOR_POLICY_TEXT =
+  "I confirm that I will not upload sexually explicit content or nudity.";
 
 export function AccountTypeSelector({ roles, busy, onSave }: Props) {
   const [creatorConfirmationOpen, setCreatorConfirmationOpen] = useState(false);
-  const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
+  const [contentPolicyConfirmed, setContentPolicyConfirmed] = useState(false);
 
   const selectRole = (role: UserRole) => {
     if (roles.length === 1 && roles[0] === role) return;
     if (role === "creator" && !roles.includes("creator")) {
-      setCopyrightConfirmed(false);
+      setContentPolicyConfirmed(false);
       setCreatorConfirmationOpen(true);
       return;
     }
@@ -22,14 +25,15 @@ export function AccountTypeSelector({ roles, busy, onSave }: Props) {
   };
 
   const confirmCreatorRole = async () => {
-    await onSave(["creator"]);
-    setCreatorConfirmationOpen(false);
+    if (!contentPolicyConfirmed || busy) return;
+    const saved = await onSave(["creator"], true);
+    if (saved) setCreatorConfirmationOpen(false);
   };
 
   const closeCreatorConfirmation = () => {
     if (busy) return;
     setCreatorConfirmationOpen(false);
-    setCopyrightConfirmed(false);
+    setContentPolicyConfirmed(false);
   };
 
   return (
@@ -91,15 +95,13 @@ export function AccountTypeSelector({ roles, busy, onSave }: Props) {
               <label className="copyright-confirmation">
                 <input
                   type="checkbox"
-                  checked={copyrightConfirmed}
-                  onChange={(event) => setCopyrightConfirmed(event.target.checked)}
+                  checked={contentPolicyConfirmed}
+                  onChange={(event) => setContentPolicyConfirmed(event.target.checked)}
                   disabled={busy}
+                  required
                 />
-                <span>I own all rights to the audio, visuals and content in this upload.</span>
+                <span>{CREATOR_POLICY_TEXT}</span>
               </label>
-              <div className="create-post-content-notice" role="note">
-                No sexually explicit content or nudity.
-              </div>
               <div className="profile-modal-actions">
                 <button
                   type="button"
@@ -113,9 +115,9 @@ export function AccountTypeSelector({ roles, busy, onSave }: Props) {
                   type="button"
                   className="button button-primary"
                   onClick={() => void confirmCreatorRole()}
-                  disabled={busy || !copyrightConfirmed}
+                  disabled={busy || !contentPolicyConfirmed}
                 >
-                  {busy ? "Saving…" : "Confirm and become a Creator"}
+                  {busy ? "Saving…" : "Confirm & Become a Creator"}
                 </button>
               </div>
             </div>

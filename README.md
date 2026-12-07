@@ -134,6 +134,11 @@ For production, provide `NODE_ENV=production`, `MONGO_URI`, a generated
 frontend/API on the same site for the default `SameSite=Lax` cookie policy.
 Cross-site deployments need an explicit CSRF-token strategy.
 
+The API trusts exactly one reverse-proxy hop in production when resolving
+`req.ip`. This matches the Render deployment; keep the API behind that proxy
+and do not read or store `X-Forwarded-For` directly. If the hosting topology
+changes, update the trusted-proxy setting to match its verified proxy chain.
+
 ## Deploy the full stack to Vercel
 
 The root `vercel.json` builds the frontend and serves the Express API from a

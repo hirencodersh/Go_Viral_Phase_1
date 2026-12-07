@@ -6,6 +6,7 @@ import { verifyUploadedAsset } from "../services/cloudinary.service";
 import { uploadedAssetSchema } from "../validators/media.validation";
 import { followService } from "../services/follow.service";
 import { postService } from "../services/post.service";
+import { getClientIp } from "../utils/clientIp";
 
 const profilePhotoUrl = (storageKey: string, req: Parameters<RequestHandler>[0]) => {
   if (!storageKey) return "";
@@ -41,7 +42,12 @@ export const updateProfile = asyncHandler(async (req, res) => {
 
 export const updateRoles = asyncHandler(async (req, res) => {
   if (!req.auth) throw new AppError(401, "Authentication required");
-  const profile = await profileService.updateRoles(req.auth.userId, req.body.roles);
+  const profile = await profileService.updateRoles(
+    req.auth.userId,
+    req.body.roles,
+    req.body.contentPolicyConfirmed === true,
+    getClientIp(req)
+  );
   res.status(200).json({
     success: true,
     message: "Account type updated successfully",

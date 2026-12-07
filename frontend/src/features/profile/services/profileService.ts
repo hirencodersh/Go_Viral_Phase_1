@@ -22,8 +22,14 @@ export const profileService = {
     const response = await apiClient.put<ApiEnvelope<UserProfile>>("/users/profile", input);
     return response.data.data;
   },
-  async updateRoles(roles: ("fan" | "creator")[]): Promise<UserProfile> {
-    const response = await apiClient.patch<ApiEnvelope<UserProfile>>("/users/roles", { roles });
+  async updateRoles(
+    roles: ("fan" | "creator")[],
+    contentPolicyConfirmed = false
+  ): Promise<UserProfile> {
+    const response = await apiClient.patch<ApiEnvelope<UserProfile>>("/users/roles", {
+      roles,
+      contentPolicyConfirmed,
+    });
     return response.data.data;
   },
   async uploadPhoto(file: File): Promise<UserProfile> {

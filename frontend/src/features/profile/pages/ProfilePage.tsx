@@ -93,15 +93,17 @@ export function ProfilePage() {
     }
   };
 
-  const saveRoles = async (roles: UserRole[]) => {
+  const saveRoles = async (roles: UserRole[], contentPolicyConfirmed = false): Promise<boolean> => {
     setRoleBusy(true);
     setError(null);
     try {
-      const updated = await profileService.updateRoles(roles);
+      const updated = await profileService.updateRoles(roles, contentPolicyConfirmed);
       setProfile(updated);
       updateUser({ roles: updated.roles });
+      return true;
     } catch (caught) {
       setError(getApiErrorMessage(caught));
+      return false;
     } finally {
       setRoleBusy(false);
     }
@@ -129,6 +131,28 @@ export function ProfilePage() {
           : current
       );
     }
+  };
+
+  const handleProfilePostDeleted = (postId: string) => {
+    setProfilePosts((current) => current.filter((post) => post.id !== postId));
+    setSelectedPost(null);
+  };
+
+  const handleFollowListChanged = (
+    _userId: string,
+    isFollowing: boolean,
+    previousFollowing: boolean
+  ) => {
+    if (isFollowing === previousFollowing || !profile) return;
+    setOwnStats((current) => current
+      ? {
+          ...current,
+          followingCount: Math.max(
+            0,
+            current.followingCount + (isFollowing ? 1 : -1)
+          ),
+        }
+      : current);
   };
 
   const handlePostCreated = (post: Post) => {
@@ -230,9 +254,9 @@ export function ProfilePage() {
                 <p className="profile-bio">{publicProfile.bio || "No bio added yet."}</p>
                 <div className="profile-stats">
                   <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
-                  <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
+                  {publicProfile.roles.includes("creator") && <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>}
                   <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
-                  <div><strong>{publicProfile.heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>
+                  {publicProfile.roles.includes("creator") && <div><strong>{publicProfile.heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>}
                 </div>
                 {!publicProfile.isOwnProfile && (
                   <FollowButton
@@ -331,6 +355,7 @@ export function ProfilePage() {
             userId={publicProfile?._id || profile?._id || ""}
             mode={followList}
             onClose={() => setFollowList(null)}
+            onFollowChanged={handleFollowListChanged}
           />
         )}
         {selectedPost && (
@@ -338,6 +363,7 @@ export function ProfilePage() {
             post={selectedPost}
             onClose={() => setSelectedPost(null)}
             onUpdated={handleProfilePostUpdated}
+            onDeleted={handleProfilePostDeleted}
           />
         )}
           </div>

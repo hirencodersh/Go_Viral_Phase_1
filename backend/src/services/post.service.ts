@@ -1,7 +1,7 @@
 import { Types, type FilterQuery } from "mongoose";
 import { z } from "zod";
 import "../models/Profile";
-import { Post, type PostMediaType, type PostRecord } from "../models/Post";
+import { Post, type ContentPolicyAttestation, type PostMediaType, type PostRecord } from "../models/Post";
 import { PostLike } from "../models/PostLike";
 import { AppError } from "../utils/AppError";
 
@@ -17,6 +17,7 @@ interface CreatePostInput {
     ip: string;
     textVersion: string;
   };
+  contentPolicyAttestation: ContentPolicyAttestation;
 }
 
 interface UpdatePostInput {
@@ -210,6 +211,7 @@ export const postService = {
             textVersion: input.rightsAttestation.textVersion,
           }
         : undefined,
+      contentPolicyAttestation: input.contentPolicyAttestation,
       status: "active",
     });
     const populated = await post.populate<{ author: PopulatedAuthor | null }>(
@@ -285,17 +287,20 @@ export const postService = {
   },
 
   async deletePost(postId: string, authorId: string): Promise<void> {
-    const post = await Post.findOneAndUpdate(
-      {
-        _id: getPostId(postId),
-        author: new Types.ObjectId(authorId),
-        status: "active",
-      },
-      { $set: { status: "deleted" } },
-      { new: true }
-    );
-
+    const post = await Post.findById(getPostId(postId)).select("author status");
     if (!post) throw new AppError(404, "Post not found");
+    if (post.author.toString() !== authorId) {
+      throw new AppError(403, "You can only delete your own posts");
+    }
+
+    // Treat a retry for an already deleted post as success. Profile feeds can
+    // still contain a cached copy until they refresh.
+    if (post.status === "deleted") return;
+
+    await Post.updateOne(
+      { _id: post._id, author: new Types.ObjectId(authorId), status: "active" },
+      { $set: { status: "deleted" } }
+    );
   },
 
   async getFeed(viewerId: string): Promise<PostEntry[]> {

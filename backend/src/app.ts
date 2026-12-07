@@ -14,6 +14,8 @@ import { openApiDocument } from "./docs/openapi";
 
 const app: Application = express();
 
+// Production is deployed behind one hosting proxy. Express resolves req.ip
+// through that single trusted hop; controllers never parse X-Forwarded-For.
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
 app.use(helmet());
 

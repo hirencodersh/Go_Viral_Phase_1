@@ -9,6 +9,15 @@ export interface RightsAttestation {
   textVersion: string;
 }
 
+export interface ContentPolicyAttestation {
+  userId: Types.ObjectId;
+  consentStatus: boolean;
+  timestamp: Date;
+  ip: string;
+  text: string;
+  textVersion: string;
+}
+
 export interface PostRecord {
   author: Types.ObjectId;
   mediaUrl: string;
@@ -18,6 +27,7 @@ export interface PostRecord {
   hashtags: string[];
   engagementCredits: number;
   rightsAttestation: RightsAttestation;
+  contentPolicyAttestation: ContentPolicyAttestation;
   status: "active" | "deleted";
   createdAt: Date;
   updatedAt: Date;
@@ -71,6 +81,14 @@ const postSchema = new Schema<PostRecord>(
       timestamp: { type: Date, required: true },
       ip: { type: String, required: true, trim: true, maxlength: 128 },
       textVersion: { type: String, required: true, trim: true, maxlength: 256 },
+    },
+    contentPolicyAttestation: {
+      userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+      consentStatus: { type: Boolean, required: true },
+      timestamp: { type: Date, required: true },
+      ip: { type: String, required: true, trim: true, maxlength: 128 },
+      text: { type: String, required: true, trim: true, maxlength: 256 },
+      textVersion: { type: String, required: true, trim: true, maxlength: 64 },
     },
     status: {
       type: String,

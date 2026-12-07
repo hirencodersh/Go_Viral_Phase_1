@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import { Types } from "mongoose";
 import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
 import { postService } from "../services/post.service";
@@ -7,6 +8,8 @@ import {
   destroyUploadedAsset,
   verifyUploadedAsset,
 } from "../services/cloudinary.service";
+import { CONTENT_POLICY_TEXT, CONTENT_POLICY_VERSION } from "../services/contentPolicy";
+import { getClientIp } from "../utils/clientIp";
 import {
   createPostSchema,
   explorePostsQuerySchema,
@@ -95,6 +98,7 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     parsed.data.mediaUrl
   );
   try {
+    const clientIp = getClientIp(req);
     const post = await postService.createPost({
       authorId: req.auth.userId,
       mediaUrl,
@@ -104,8 +108,16 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
       rightsAttestation: {
         userId: req.auth.userId,
         timestamp: new Date(),
-        ip: req.ip || req.socket.remoteAddress || "",
+        ip: clientIp,
         textVersion: COPYRIGHT_TEXT,
+      },
+      contentPolicyAttestation: {
+        userId: new Types.ObjectId(req.auth.userId),
+        consentStatus: true,
+        timestamp: new Date(),
+        ip: clientIp,
+        text: CONTENT_POLICY_TEXT,
+        textVersion: CONTENT_POLICY_VERSION,
       },
     });
 
