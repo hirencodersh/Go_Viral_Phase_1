@@ -19,11 +19,22 @@ export function calculateAge(dateOfBirth: string, today = new Date()): number | 
   return age;
 }
 
-export const isAgeRestrictedError = (error: unknown): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  "response" in error &&
-  typeof error.response === "object" &&
-  error.response !== null &&
-  "status" in error.response &&
-  error.response.status === 403;
+export const isAgeRestrictedError = (error: unknown): boolean => {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("response" in error) ||
+    typeof error.response !== "object" ||
+    error.response === null ||
+    !("status" in error.response) ||
+    error.response.status !== 403 ||
+    !("data" in error.response) ||
+    typeof error.response.data !== "object" ||
+    error.response.data === null ||
+    !("message" in error.response.data)
+  ) {
+    return false;
+  }
+
+  return error.response.data.message === "You must be at least 18 years old to use Socially.";
+};

@@ -46,8 +46,8 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         </div>
         {children}
         <p className="auth-legal">
-          By continuing, you agree to our <a href="#terms">Terms</a> and{" "}
-          <a href="#privacy">Privacy Policy</a>.
+          By continuing, you agree to our <Link to="/register#terms">Terms</Link> and{" "}
+          <Link to="/register#privacy">Privacy Policy</Link>.
         </p>
       </section>
     </main>

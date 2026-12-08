@@ -65,4 +65,28 @@ describe("standalone production API", () => {
 
     expect(allowed.status).toBe(400);
   });
+
+  it("allows localhost aliases for the configured origin during development", async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    jest.resetModules();
+
+    try {
+      const { default: app } = await import("../src/app");
+      const allowed = await request(app)
+        .post("/api/auth/forgot-password")
+        .set("Origin", "http://127.0.0.1:5173")
+        .send({});
+
+      expect(allowed.status).toBe(400);
+      expect(allowed.body.message).not.toBe("Request origin is not allowed");
+    } finally {
+      if (previousNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+      jest.resetModules();
+    }
+  });
 });

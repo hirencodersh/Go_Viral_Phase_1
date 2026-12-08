@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Flame } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { profileService } from "../services/profileService";
@@ -16,6 +16,7 @@ import { FollowButton } from "../components/FollowButton";
 import { FollowListModal } from "../components/FollowListModal";
 import type { Post } from "../../posts/posts.api";
 import { PostDetailModal } from "../../posts/components/PostDetailModal";
+import { PostMediaThumbnail } from "../../posts/components/PostMediaThumbnail";
 import { CreatePostModal } from "../../posts/components/CreatePostModal";
 import { MainHeader } from "../../dashboard/MainHeader";
 import { MainSidebar } from "../../dashboard/MainSidebar";
@@ -31,7 +32,9 @@ export function ProfilePage() {
   const [profilePosts, setProfilePosts] = useState<Post[]>([]);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [followList, setFollowList] = useState<"followers" | "following" | null>(null);
-  const [loading, setLoading] = useState(true);
+  const targetKey = userId ?? "self";
+  const [resolvedKey, setResolvedKey] = useState<string | null>(null);
+  const loading = resolvedKey !== targetKey;
   const [editOpen, setEditOpen] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -42,71 +45,66 @@ export function ProfilePage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
-    setProfilePosts([]);
 
     const request = userId
-      ? (() => {
+      ? Promise.all([
+          profileService.getPublicProfile(userId),
+          profileService.getUserPosts(userId),
+        ]).then(([nextPublicProfile, posts]) => {
+          if (!active) return;
           setProfile(null);
           setOwnStats(null);
+          setError(null);
+          setPublicProfile(nextPublicProfile);
+          setProfilePosts(posts);
+        })
+      : profileService.getProfile().then((currentProfile) => {
+          if (!active) return;
+          setPublicProfile(null);
+          setError(null);
+          setProfile(currentProfile);
+          updateUser({
+            id: currentProfile._id,
+            _id: currentProfile._id,
+            fullName: currentProfile.fullName,
+            username: currentProfile.username,
+            email: currentProfile.email,
+            profilePhoto: currentProfile.profilePhoto,
+            bio: currentProfile.bio,
+            roles: currentProfile.roles,
+          });
           return Promise.all([
-            profileService.getPublicProfile(userId),
-            profileService.getUserPosts(userId),
-          ]).then(([nextPublicProfile, posts]) => {
+            profileService.getUserPosts(currentProfile._id),
+            profileService.getPublicProfile(currentProfile._id),
+          ]).then(([posts, stats]) => {
             if (!active) return;
-            setPublicProfile(nextPublicProfile);
+            setOwnStats(stats);
             setProfilePosts(posts);
           });
-        })()
-      : (() => {
-          setPublicProfile(null);
-          setProfile(null);
-          setOwnStats(null);
-          return profileService.getProfile()
-            .then((currentProfile) => {
-              if (!active) return;
-              setProfile(currentProfile);
-              updateUser({
-                id: currentProfile._id,
-                _id: currentProfile._id,
-                username: currentProfile.username,
-                email: currentProfile.email,
-                profilePhoto: currentProfile.profilePhoto,
-                bio: currentProfile.bio,
-                roles: currentProfile.roles,
-              });
-              return Promise.all([
-                profileService.getUserPosts(currentProfile._id),
-                profileService.getPublicProfile(currentProfile._id),
-              ]).then(([posts, stats]) => {
-                if (!active) return;
-                setOwnStats(stats);
-                setProfilePosts(posts);
-              });
-            });
-        })();
+        });
 
     request
       .catch((caught) => {
-        if (active) setError(getApiErrorMessage(caught));
+        if (!active) return;
+        setProfilePosts([]);
+        setError(getApiErrorMessage(caught));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setResolvedKey(targetKey);
       });
 
     return () => {
       active = false;
     };
-  }, [updateUser, userId]);
+  }, [targetKey, updateUser, userId]);
 
-  const saveProfile = async (input: { username: string; bio: string }) => {
+  const saveProfile = async (input: { fullName: string; username: string; bio: string }) => {
     setProfileBusy(true);
     setError(null);
     try {
       const updated = await profileService.updateProfile(input);
       setProfile(updated);
-      updateUser({ username: updated.username, bio: updated.bio, profilePhoto: updated.profilePhoto, roles: updated.roles });
+      updateUser({ fullName: updated.fullName, username: updated.username, bio: updated.bio, profilePhoto: updated.profilePhoto, roles: updated.roles });
       setEditOpen(false);
     } catch (caught) {
       setError(getApiErrorMessage(caught));
@@ -272,13 +270,14 @@ export function ProfilePage() {
               </div>
               <div className="profile-details">
                 <span className="eyebrow">Profile</span>
-                <h1>{publicProfile.username}</h1>
+                <h1>{publicProfile.fullName}</h1>
+                <p className="profile-username">@{publicProfile.username}</p>
                 <p className="profile-bio">{publicProfile.bio || "No bio added yet."}</p>
                 <div className="profile-stats">
                   <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
-                  {publicProfile.roles.includes("creator") && <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>}
+                  <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
                   <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
-                  {publicProfile.roles.includes("creator") && <div><strong>{publicProfile.heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>}
+                  {publicProfile.roles.includes("creator") && <div><strong>{publicProfile.heat}</strong><span>Heat</span></div>}
                 </div>
                 {!publicProfile.isOwnProfile && (
                   <FollowButton
@@ -356,13 +355,13 @@ export function ProfilePage() {
                     className="profile-post-grid-item"
                     key={post.id}
                     onClick={() => setSelectedPost(post)}
-                    aria-label="Open post details"
+                    aria-label={
+                      post.mediaType === "video"
+                        ? "Open video post details"
+                        : "Open image post details"
+                    }
                   >
-                    {post.mediaType === "video" ? (
-                      <video src={post.mediaUrl} muted preload="metadata" />
-                    ) : (
-                      <img src={post.mediaUrl} alt="Post media" loading="lazy" />
-                    )}
+                    <PostMediaThumbnail post={post} />
                   </button>
                 ))}
               </div>

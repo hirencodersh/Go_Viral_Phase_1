@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import type { UserRole } from "../types/profile";
 
 interface Props {
@@ -13,6 +14,18 @@ const CREATOR_POLICY_TEXT =
 export function AccountTypeSelector({ roles, busy, onSave }: Props) {
   const [creatorConfirmationOpen, setCreatorConfirmationOpen] = useState(false);
   const [contentPolicyConfirmed, setContentPolicyConfirmed] = useState(false);
+
+  useEffect(() => {
+    if (!creatorConfirmationOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        setCreatorConfirmationOpen(false);
+        setContentPolicyConfirmed(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, creatorConfirmationOpen]);
 
   const selectRole = (role: UserRole) => {
     if (roles.length === 1 && roles[0] === role) return;
@@ -88,7 +101,7 @@ export function AccountTypeSelector({ roles, busy, onSave }: Props) {
                 onClick={closeCreatorConfirmation}
                 disabled={busy}
               >
-                ×
+                <X aria-hidden="true" />
               </button>
             </div>
             <div className="profile-edit-form">

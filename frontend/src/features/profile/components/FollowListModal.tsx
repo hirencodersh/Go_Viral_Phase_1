@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { FollowButton } from "./FollowButton";
 import { profileService } from "../services/profileService";
@@ -13,19 +15,40 @@ interface Props {
 
 export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Props) {
   const [users, setUsers] = useState<ProfileUserRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const requestKey = `${mode}:${userId}`;
+  const [resolvedKey, setResolvedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loading = resolvedKey !== requestKey;
 
   useEffect(() => {
-    setLoading(true);
+    let active = true;
     const request = mode === "followers"
       ? profileService.getFollowers(userId)
       : profileService.getFollowing(userId);
     request
-      .then(setUsers)
-      .catch((caught) => setError(getApiErrorMessage(caught)))
-      .finally(() => setLoading(false));
-  }, [mode, userId]);
+      .then((rows) => {
+        if (!active) return;
+        setError(null);
+        setUsers(rows);
+      })
+      .catch((caught) => {
+        if (active) setError(getApiErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setResolvedKey(requestKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, requestKey, userId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   return (
     <div className="profile-modal-backdrop" role="presentation" onMouseDown={onClose}>
@@ -40,7 +63,9 @@ export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Prop
           <h2 id="follow-list-title">
             {mode === "followers" ? "Followers" : "Following"}
           </h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
+            <X aria-hidden="true" />
+          </button>
         </div>
         {loading && <p className="profile-list-status">Loading…</p>}
         {error && <div className="profile-notice profile-notice-error" role="alert">{error}</div>}
@@ -53,7 +78,7 @@ export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Prop
           <div className="follow-list">
             {users.map((item) => (
               <div className="follow-list-row" key={item.id}>
-                <div className="follow-list-person">
+                <Link className="follow-list-person" to={`/profile/${item.id}`} onClick={onClose}>
                   {item.profilePhoto ? (
                     <img src={item.profilePhoto} alt="" />
                   ) : (
@@ -63,7 +88,7 @@ export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Prop
                     <strong>{item.fullName}</strong>
                     <small>@{item.username}</small>
                   </div>
-                </div>
+                </Link>
                 <FollowButton
                   userId={item.id}
                   roles={item.roles}

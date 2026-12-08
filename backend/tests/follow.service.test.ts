@@ -65,4 +65,21 @@ describe("followService", () => {
       following: new Types.ObjectId(creatorId),
     });
   });
+
+  it("returns follower and following totals from follow records", async () => {
+    jest.mocked(Follow.countDocuments)
+      .mockResolvedValueOnce(4 as never)
+      .mockResolvedValueOnce(7 as never);
+
+    await expect(followService.getCounts(creatorId)).resolves.toEqual({
+      followersCount: 4,
+      followingCount: 7,
+    });
+    expect(Follow.countDocuments).toHaveBeenNthCalledWith(1, {
+      following: new Types.ObjectId(creatorId),
+    });
+    expect(Follow.countDocuments).toHaveBeenNthCalledWith(2, {
+      follower: new Types.ObjectId(creatorId),
+    });
+  });
 });

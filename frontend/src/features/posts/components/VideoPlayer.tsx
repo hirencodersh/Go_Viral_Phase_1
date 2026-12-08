@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "video.js/dist/video-js.css";
+import { getVideoPosterUrl } from "../postMedia";
 
 type VideoJsPlayer = ReturnType<(typeof import("video.js"))["default"]>;
 
 interface Props {
   src: string;
   sourceType?: string;
+  poster?: string;
   className?: string;
   paused?: boolean;
   fluid?: boolean;
@@ -23,14 +25,17 @@ function getSourceType(src: string, sourceType?: string): string | undefined {
 export function VideoPlayer({
   src,
   sourceType,
+  poster,
   className,
   paused = false,
-  fluid = true,
+  fluid = false,
 }: Props) {
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<VideoJsPlayer | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [aspectRatio, setAspectRatio] = useState<string>("16 / 9");
+  const resolvedPoster = poster ?? getVideoPosterUrl(src);
 
   useEffect(() => {
     const videoElement = videoElementRef.current;
@@ -40,7 +45,18 @@ export function VideoPlayer({
       setIsLoading(true);
       setHasError(false);
     };
-    const handleCanPlay = () => setIsLoading(false);
+    const handleReady = () => setIsLoading(false);
+    const handleMetadata = () => {
+      setIsLoading(false);
+      const activePlayer = playerRef.current;
+      const width = activePlayer?.videoWidth() ?? 0;
+      const height = activePlayer?.videoHeight() ?? 0;
+      if (width > 0 && height > 0) {
+        // Clamp container ratio so tall portrait videos keep a full-width, usable control bar.
+        const clamped = Math.min(2.35, Math.max(0.75, width / height));
+        setAspectRatio(String(Number(clamped.toFixed(4))));
+      }
+    };
     const handleError = () => {
       setIsLoading(false);
       setHasError(true);
@@ -57,17 +73,25 @@ export function VideoPlayer({
         player = createPlayer(videoElement, {
           autoplay: false,
           controls: true,
+          controlBar: {
+            fullscreenToggle: true,
+            playToggle: true,
+            progressControl: true,
+          },
           fluid,
           muted: false,
           playsinline: true,
           preload: "metadata",
           responsive: true,
+          ...(resolvedPoster ? { poster: resolvedPoster } : {}),
           sources: [{ src, ...(type ? { type } : {}) }],
         });
         playerRef.current = player;
         player.on("loadstart", handleLoadStart);
-        player.on("canplay", handleCanPlay);
-        player.on("playing", handleCanPlay);
+        player.on("loadedmetadata", handleMetadata);
+        player.on("loadeddata", handleReady);
+        player.on("canplay", handleReady);
+        player.on("playing", handleReady);
         player.on("error", handleError);
       })
       .catch(() => {
@@ -79,30 +103,38 @@ export function VideoPlayer({
     return () => {
       disposed = true;
       player?.off("loadstart", handleLoadStart);
-      player?.off("canplay", handleCanPlay);
-      player?.off("playing", handleCanPlay);
+      player?.off("loadedmetadata", handleMetadata);
+      player?.off("loadeddata", handleReady);
+      player?.off("canplay", handleReady);
+      player?.off("playing", handleReady);
       player?.off("error", handleError);
       player?.dispose();
       playerRef.current = null;
     };
-  }, [fluid, src, sourceType]);
+  }, [fluid, resolvedPoster, src, sourceType]);
 
   useEffect(() => {
     if (paused) playerRef.current?.pause();
   }, [paused]);
 
+  const wrapperStyle = {
+    "--video-aspect": aspectRatio,
+  } as CSSProperties;
+
   return (
     <div
       className={`video-player${className ? ` ${className}` : ""}`}
       data-vjs-player
+      style={wrapperStyle}
     >
       <video
         ref={videoElementRef}
         className="video-js vjs-big-play-centered"
         playsInline
+        poster={resolvedPoster}
         aria-label="Video player with original audio"
       />
-      {isLoading && !hasError && (
+      {isLoading && !hasError && !resolvedPoster && (
         <div className="video-player-status" role="status" aria-live="polite">
           Loading video…
         </div>

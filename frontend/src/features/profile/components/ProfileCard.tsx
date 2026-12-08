@@ -1,5 +1,4 @@
 import type { UserProfile } from "../types/profile";
-import { Flame } from "lucide-react";
 import { ProfilePhotoUpload } from "./ProfilePhotoUpload";
 
 interface Props {
@@ -42,14 +41,15 @@ export function ProfileCard({
       </div>
       <div className="profile-details">
         <span className="eyebrow">Profile</span>
-        <h1 id="profile-information-title">{profile.username}</h1>
+        <h1 id="profile-information-title">{profile.fullName}</h1>
+        <p className="profile-username">@{profile.username}</p>
         <p className="profile-email">{profile.email}</p>
         <p className="profile-bio">{profile.bio || "No bio added yet."}</p>
         <div className="profile-stats profile-stats-inline">
           <div><strong>{postCount}</strong><span>Posts</span></div>
-          {isCreator && <button type="button" onClick={onFollowers}><strong>{followersCount}</strong><span>Followers</span></button>}
+          <button type="button" onClick={onFollowers}><strong>{followersCount}</strong><span>Followers</span></button>
           <button type="button" onClick={onFollowing}><strong>{followingCount}</strong><span>Following</span></button>
-          {isCreator && <div><strong>{heat}</strong><span><Flame aria-hidden="true" /> Heat</span></div>}
+          {isCreator && <div><strong>{heat}</strong><span>Heat</span></div>}
         </div>
         <div className="profile-role-pills" aria-label="Selected account type">
           <span>{activeRole}</span>

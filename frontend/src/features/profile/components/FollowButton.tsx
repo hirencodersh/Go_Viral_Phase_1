@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
+import { useFollowState } from "../FollowStateContext";
 import { profileService } from "../services/profileService";
 import type { UserRole } from "../types/profile";
 
 interface Props {
   userId: string;
   roles: UserRole[];
-  isFollowing: boolean;
+  isFollowing?: boolean;
   onChanged?: (isFollowing: boolean, previousFollowing: boolean) => void;
   compact?: boolean;
 }
@@ -20,55 +21,47 @@ export function FollowButton({
   compact = false,
 }: Props) {
   const { user } = useAuth();
+  const {
+    followingByUserId,
+    busyUserIds,
+    ensureFollowing,
+    setFollowing: updateFollowing,
+    setBusy,
+  } = useFollowState();
   const isSelf = user?.id === userId;
-  const [following, setFollowing] = useState(isFollowing && !isSelf);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const actionVersion = useRef(0);
-  const latestIsFollowing = useRef(isFollowing);
   const canFollow = roles.includes("creator");
+  const following = !isSelf && (
+    followingByUserId.get(userId) ?? isFollowing ?? false
+  );
+  const busy = busyUserIds.has(userId);
 
   useEffect(() => {
-    latestIsFollowing.current = isFollowing;
-  }, [isFollowing]);
-
-  useEffect(() => {
-    actionVersion.current += 1;
-    setFollowing(isSelf ? false : latestIsFollowing.current);
     setError(null);
     if (!canFollow || isSelf) return;
 
-    const version = actionVersion.current;
-    let active = true;
-    profileService.getFollowStatus(userId)
-      .then((result) => {
-        if (active && actionVersion.current === version) {
-          setFollowing(result.isFollowing);
-        }
-      })
+    void ensureFollowing(userId, isFollowing)
       .catch(() => undefined);
-    return () => { active = false; };
-  }, [canFollow, isSelf, userId]);
+  }, [canFollow, ensureFollowing, isFollowing, isSelf, userId]);
 
   const toggle = async () => {
     if (busy || !canFollow || isSelf) return;
-    actionVersion.current += 1;
     const previous = following;
     setError(null);
-    setFollowing(!previous);
+    updateFollowing(userId, !previous);
+    setBusy(userId, true);
     onChanged?.(!previous, previous);
-    setBusy(true);
     try {
       const result = previous
         ? await profileService.unfollow(userId)
         : await profileService.follow(userId);
-      setFollowing(result.isFollowing);
+      updateFollowing(userId, result.isFollowing);
     } catch (caught) {
-      setFollowing(previous);
+      updateFollowing(userId, previous);
       onChanged?.(previous, !previous);
       setError(getApiErrorMessage(caught));
     } finally {
-      setBusy(false);
+      setBusy(userId, false);
     }
   };
 

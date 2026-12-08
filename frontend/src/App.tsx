@@ -18,6 +18,7 @@ import { GuestRoute } from "./routes/GuestRoute";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import NotFoundPage from "./pages/NotFoundPage";
 import { ToastViewport } from "./components/ui/ToastViewport";
+import { FollowStateProvider } from "./features/profile/FollowStateContext";
 
 function IndexPageRedirect() {
   const location = useLocation();
@@ -44,25 +45,27 @@ function App() {
     <BrowserRouter>
       <ToastViewport />
       <AuthProvider>
-        <Routes>
-          <Route path="/dashboard/age-restricted" element={<AgeRestrictedPage />} />
-          <Route path="/age-restricted" element={<Navigate to="/dashboard/age-restricted" replace />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route element={<GuestRoute />}>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          </Route>
-          <Route element={<ProtectedRoute />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/explore" element={<ExplorePage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/profile/:userId" element={<ProfilePage />} />
-          </Route>
-          <Route path="/index.html" element={<IndexPageRedirect />} />
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <FollowStateProvider>
+          <Routes>
+            <Route path="/dashboard/age-restricted" element={<AgeRestrictedPage />} />
+            <Route path="/age-restricted" element={<Navigate to="/dashboard/age-restricted" replace />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route element={<GuestRoute />}>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            </Route>
+            <Route element={<ProtectedRoute />}>
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/explore" element={<ExplorePage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/profile/:userId" element={<ProfilePage />} />
+            </Route>
+            <Route path="/index.html" element={<IndexPageRedirect />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </FollowStateProvider>
       </AuthProvider>
     </BrowserRouter>
   );

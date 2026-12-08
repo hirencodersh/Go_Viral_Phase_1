@@ -8,6 +8,7 @@ import { postsApi } from "../posts.api";
 import type { Post } from "../posts.api";
 import { FollowButton } from "../../profile/components/FollowButton";
 import { PostDetailModal } from "./PostDetailModal";
+import { PostTimestamp } from "./PostTimestamp";
 import { VideoPlayer } from "./VideoPlayer";
 import { PostHeatButton } from "./PostHeatButton";
 
@@ -19,19 +20,8 @@ interface Props {
 
 const CAPTION_PREVIEW_LENGTH = 240;
 
-const formatPostCreatedAt = (date: Date): string => {
-  if (Number.isNaN(date.getTime())) return "";
-
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(date.getDate())}:${pad(date.getMonth() + 1)}:${String(
-    date.getFullYear()
-  ).slice(-2)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
-
 export function PostCard({ post, onUpdated, onDeleted }: Props) {
   const { user } = useAuth();
-  const publishedAt = new Date(post.createdAt);
-  const publishedAtText = formatPostCreatedAt(publishedAt);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -58,13 +48,19 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
   return (
     <article className="post-card">
       <header className="post-card-header">
-        <div className="post-author-avatar">
-          {post.author.profilePhoto ? (
-            <img src={post.author.profilePhoto} alt="" />
-          ) : (
-            post.author.fullName.charAt(0).toUpperCase()
-          )}
-        </div>
+        <Link
+          className="post-author-avatar-link"
+          to={`/profile/${post.author.id}`}
+          aria-label={`View ${post.author.fullName}'s profile`}
+        >
+          <span className="post-author-avatar">
+            {post.author.profilePhoto ? (
+              <img src={post.author.profilePhoto} alt="" />
+            ) : (
+              post.author.fullName.charAt(0).toUpperCase()
+            )}
+          </span>
+        </Link>
         <Link className="post-author-details" to={`/profile/${post.author.id}`}>
           <strong>{post.author.fullName}</strong>
           <span>@{post.author.username}</span>
@@ -73,7 +69,6 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           <FollowButton
             userId={post.author.id}
             roles={post.author.roles || ["fan"]}
-            isFollowing={false}
             compact
           />
         )}
@@ -112,7 +107,14 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             paused={detailOpen}
           />
         ) : (
-          <img src={post.mediaUrl} alt="Post media" loading="lazy" />
+          <button
+            type="button"
+            className="post-media-detail-button"
+            onClick={() => setDetailOpen(true)}
+            aria-label="Open image in expanded view"
+          >
+            <img src={post.mediaUrl} alt={post.caption || "Post media"} loading="lazy" />
+          </button>
         )}
       </div>
 
@@ -141,11 +143,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             {post.hashtags.map((tag) => `#${tag}`).join(" ")}
           </p>
         )}
-        {publishedAtText && (
-          <time className="post-card-date" dateTime={post.createdAt}>
-            {publishedAtText}
-          </time>
-        )}
+        <PostTimestamp createdAt={post.createdAt} />
         <button
           className="post-details-trigger"
           type="button"

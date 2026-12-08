@@ -7,12 +7,14 @@ import { User } from "../models/User";
 import { Post } from "../models/Post";
 import { PostLike } from "../models/PostLike";
 import { Follow } from "../models/Follow";
+import { followService } from "./follow.service";
 import { AppError } from "../utils/AppError";
 import { Types } from "mongoose";
 import { CONTENT_POLICY_TEXT, CONTENT_POLICY_VERSION } from "./contentPolicy";
 
 export interface ProfileData {
   _id: string;
+  fullName: string;
   username: string;
   email: string;
   profilePhoto: string;
@@ -22,6 +24,7 @@ export interface ProfileData {
 
 export interface PublicProfileData {
   _id: string;
+  fullName: string;
   username: string;
   profilePhoto: string;
   bio: string;
@@ -48,6 +51,7 @@ const escapeRegex = (value: string): string =>
 const toProfile = (
   user: { _id: { toString(): string }; email: string },
   profile: {
+    fullName: string;
     username: string;
     profilePhoto: string;
     bio: string;
@@ -55,6 +59,7 @@ const toProfile = (
   }
 ): ProfileData => ({
   _id: user._id.toString(),
+  fullName: profile.fullName,
   username: profile.username,
   email: user.email,
   profilePhoto: profile.profilePhoto || "",
@@ -94,12 +99,12 @@ export const profileService = {
 
   async updateProfile(
     userId: string,
-    input: { username: string; bio: string }
+    input: { fullName: string; username: string; bio: string }
   ): Promise<ProfileData> {
     try {
       const profile = await Profile.findOneAndUpdate(
         { user: userId },
-        { username: input.username, bio: input.bio },
+        { fullName: input.fullName, username: input.username, bio: input.bio },
         { new: true, runValidators: true }
       );
       if (!profile) throw new AppError(404, "Profile not found");
@@ -170,16 +175,9 @@ export const profileService = {
     const profile = await Profile.findOne({ user: userObjectId });
     if (!profile) throw new AppError(404, "Profile not found");
 
-    const [
-      postCount,
-      followersCount,
-      followingCount,
-      heatResult,
-      followingRecord,
-    ] = await Promise.all([
+    const [postCount, followCounts, heatResult, followingRecord] = await Promise.all([
       Post.countDocuments({ author: userObjectId, status: "active" }),
-      Follow.countDocuments({ following: userObjectId }),
-      Follow.countDocuments({ follower: userObjectId }),
+      followService.getCounts(profileUserId),
       Post.aggregate<{ heat: number }>([
         { $match: { author: userObjectId, status: "active" } },
         {
@@ -211,13 +209,14 @@ export const profileService = {
 
     return {
       _id: profileUserId,
+      fullName: profile.fullName,
       username: profile.username,
       profilePhoto: profile.profilePhoto || "",
       bio: profile.bio || "",
       roles: normalizeUserRoles(profile.roles),
       postCount,
-      followersCount,
-      followingCount,
+      followersCount: followCounts.followersCount,
+      followingCount: followCounts.followingCount,
       heat: heatResult[0]?.heat || 0,
       isOwnProfile: viewerObjectId.equals(userObjectId),
       isFollowing: Boolean(followingRecord),

@@ -15,7 +15,12 @@ export function MainHeader({ user, onLogout, logoutBusy = false }: Props) {
 
   return (
     <header className="dashboard-header">
-      <Link className="brand" to="/dashboard">
+      <Link
+        className="brand"
+        to="/dashboard"
+        aria-label="Socially home"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      >
         <span className="brand-symbol">s</span>
         <span>socially</span>
       </Link>

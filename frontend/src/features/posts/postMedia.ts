@@ -23,3 +23,37 @@ export const getPostMediaError = (file: File): string | null => {
   }
   return null;
 };
+
+/**
+ * Derive a JPEG poster URL for Cloudinary-hosted video assets so thumbnails
+ * render immediately without waiting for video metadata decoding.
+ */
+export const getVideoPosterUrl = (mediaUrl: string): string | undefined => {
+  if (!mediaUrl || mediaUrl.startsWith("blob:") || mediaUrl.startsWith("data:")) {
+    return undefined;
+  }
+
+  try {
+    const parsed = new URL(mediaUrl);
+    if (
+      parsed.hostname === "res.cloudinary.com" &&
+      parsed.pathname.includes("/video/upload/")
+    ) {
+      const posterPath = parsed.pathname.replace(/\.(mp4|mov|m4v|webm)$/i, ".jpg");
+      if (posterPath !== parsed.pathname) {
+        parsed.pathname = posterPath;
+        return parsed.toString();
+      }
+    }
+  } catch {
+    return undefined;
+  }
+
+  return undefined;
+};
+
+/** Append a first-frame time fragment for non-Cloudinary or blob video previews. */
+export const getVideoFrameFallbackUrl = (mediaUrl: string): string => {
+  if (!mediaUrl || mediaUrl.includes("#")) return mediaUrl;
+  return `${mediaUrl}#t=0.1`;
+};

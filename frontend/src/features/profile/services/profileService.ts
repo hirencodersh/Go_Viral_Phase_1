@@ -18,7 +18,7 @@ export const profileService = {
     const response = await apiClient.get<ApiEnvelope<UserProfile>>("/users/profile");
     return response.data.data;
   },
-  async updateProfile(input: { username: string; bio: string }): Promise<UserProfile> {
+  async updateProfile(input: { fullName: string; username: string; bio: string }): Promise<UserProfile> {
     const response = await apiClient.put<ApiEnvelope<UserProfile>>("/users/profile", input);
     return response.data.data;
   },

@@ -42,6 +42,7 @@ const today = new Date();
 const underageDob = `${today.getUTCFullYear() - 17}-${String(today.getUTCMonth() + 1).padStart(2, "0")}-${String(today.getUTCDate()).padStart(2, "0")}`;
 const profile = {
   _id: "507f1f77bcf86cd799439011",
+  fullName: "Taylor Sample",
   username: "taylor.sample",
   email: "taylor@example.com",
   profilePhoto: "",
@@ -86,15 +87,25 @@ describe("User profile and role API", () => {
     expect(response.body.data).toEqual(profile);
   });
 
-  it("updates username and bio", async () => {
-    const updated = { ...profile, username: "taylor.updated", bio: "Updated bio" };
+  it("updates full name, username, and bio", async () => {
+    const updated = {
+      ...profile,
+      fullName: "Taylor Updated",
+      username: "taylor.updated",
+      bio: "Updated bio",
+    };
     service.updateProfile.mockResolvedValue(updated);
     const response = await request(app)
       .put("/api/users/profile")
       .set("Cookie", cookie())
-      .send({ username: "Taylor.Updated", bio: "Updated bio" });
+      .send({ fullName: "Taylor Updated", username: "Taylor.Updated", bio: "Updated bio" });
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual(updated);
+    expect(service.updateProfile).toHaveBeenCalledWith(profile._id, {
+      fullName: "Taylor Updated",
+      username: "taylor.updated",
+      bio: "Updated bio",
+    });
   });
 
   it("updates to exactly one account type", async () => {
@@ -103,18 +114,28 @@ describe("User profile and role API", () => {
     const response = await request(app)
       .patch("/api/users/roles")
       .set("Cookie", cookie())
-      .send({ roles: ["creator"] });
+      .send({ roles: ["creator"], contentPolicyConfirmed: true });
     expect(response.status).toBe(200);
-    expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["creator"]);
+    expect(service.updateRoles).toHaveBeenCalledWith(
+      profile._id,
+      ["creator"],
+      true,
+      expect.any(String)
+    );
   });
 
   it("allows selecting Fan and Creator account types together", async () => {
     const response = await request(app)
       .patch("/api/users/roles")
       .set("Cookie", cookie())
-      .send({ roles: ["fan", "creator"] });
+      .send({ roles: ["fan", "creator"], contentPolicyConfirmed: true });
     expect(response.status).toBe(200);
-    expect(service.updateRoles).toHaveBeenCalledWith(profile._id, ["fan", "creator"]);
+    expect(service.updateRoles).toHaveBeenCalledWith(
+      profile._id,
+      ["fan", "creator"],
+      true,
+      expect.any(String)
+    );
   });
 
   it("creates an authenticated upload signature for the requested purpose", async () => {

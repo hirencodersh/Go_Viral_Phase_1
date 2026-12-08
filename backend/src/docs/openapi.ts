@@ -343,7 +343,7 @@
       },
       put: {
         tags: ["Profiles"],
-        summary: "Update logged-in user's username and bio",
+        summary: "Update logged-in user's full name, username, and bio",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -680,9 +680,10 @@
     schemas: {
       ProfileData: {
         type: "object",
-        required: ["_id", "username", "email", "profilePhoto", "bio", "roles"],
+        required: ["_id", "fullName", "username", "email", "profilePhoto", "bio", "roles"],
         properties: {
           _id: { type: "string" },
+          fullName: { type: "string", minLength: 2, maxLength: 80 },
           username: { type: "string" },
           email: { type: "string", format: "email" },
           profilePhoto: { type: "string" },
@@ -792,8 +793,9 @@
       },
       ProfileUpdateRequest: {
         type: "object",
-        required: ["username", "bio"],
+        required: ["fullName", "username", "bio"],
         properties: {
+          fullName: { type: "string", minLength: 2, maxLength: 80 },
           username: { type: "string", minLength: 3, maxLength: 30 },
           bio: { type: "string", maxLength: 250 },
         },

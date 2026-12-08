@@ -1,7 +1,9 @@
 import {
+  useEffect,
   useState,
   type FormEvent,
 } from "react";
+import { X } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import {
   POST_CAPTION_MAX_LENGTH,
@@ -21,6 +23,15 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSaving) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isSaving, onClose]);
+
   const handleCaptionChange = (value: string) => {
     if (value.length > POST_CAPTION_MAX_LENGTH) {
       setCaption(value.slice(0, POST_CAPTION_MAX_LENGTH));
@@ -88,7 +99,7 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
             onClick={onClose}
             disabled={isSaving}
           >
-            ×
+            <X aria-hidden="true" />
           </button>
         </header>
 

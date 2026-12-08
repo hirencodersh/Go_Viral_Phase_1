@@ -2,6 +2,7 @@ export type UserRole = "fan" | "creator";
 
 export interface UserProfile {
   _id: string;
+  fullName: string;
   username: string;
   email: string;
   profilePhoto: string;
@@ -11,6 +12,7 @@ export interface UserProfile {
 
 export interface PublicUserProfile {
   _id: string;
+  fullName: string;
   username: string;
   profilePhoto: string;
   bio: string;

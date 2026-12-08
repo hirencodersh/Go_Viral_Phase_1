@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Pencil, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Pencil, Trash2, X } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { postsApi, type Post } from "../posts.api";
@@ -16,13 +16,25 @@ interface Props {
 }
 
 export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) {
-  const navigate = useNavigate();
   const { user } = useAuth();
   const canManagePost = user?.id === post.author.id;
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (isDeleteConfirmOpen) {
+        if (!isDeleting) setIsDeleteConfirmOpen(false);
+        return;
+      }
+      if (!isEditOpen) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDeleteConfirmOpen, isDeleting, isEditOpen, onClose]);
 
   const handleDelete = async () => {
     setActionError(null);
@@ -31,7 +43,6 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
       await postsApi.deletePost(post.id);
       onDeleted(post.id);
       onClose();
-      navigate("/profile");
     } catch (error) {
       setActionError(getApiErrorMessage(error));
     } finally {
@@ -41,8 +52,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
 
   const handleEdited = (updatedPost: Post) => {
     onUpdated(updatedPost);
-    onClose();
-    navigate("/profile");
+    setIsEditOpen(false);
   };
 
   return (
@@ -55,10 +65,19 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="create-post-header">
-          <div>
-            <span className="eyebrow">@{post.author.username}</span>
-            <h2 id="post-detail-title">Post details</h2>
-          </div>
+          <Link className="post-detail-author" to={`/profile/${post.author.id}`} onClick={onClose}>
+            <span className="post-author-avatar">
+              {post.author.profilePhoto ? (
+                <img src={post.author.profilePhoto} alt="" />
+              ) : (
+                post.author.fullName.charAt(0).toUpperCase()
+              )}
+            </span>
+            <span>
+              <strong id="post-detail-title">{post.author.fullName}</strong>
+              <small>@{post.author.username}</small>
+            </span>
+          </Link>
           <div className="post-detail-actions">
             {canManagePost && (
               <>
@@ -70,14 +89,20 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
                 </button>
               </>
             )}
-            <button type="button" className="icon-button" aria-label="Close post" onClick={onClose}>×</button>
+            <button type="button" className="icon-button" aria-label="Close post" onClick={onClose}>
+              <X aria-hidden="true" />
+            </button>
           </div>
         </header>
-        <div className="create-post-preview">
+        <div
+          className={`post-detail-media${
+            post.mediaType === "video" ? " post-detail-media-video" : ""
+          }`}
+        >
           {post.mediaType === "video" ? (
-            <VideoPlayer src={post.mediaUrl} />
+            <VideoPlayer src={post.mediaUrl} paused={isEditOpen || isDeleteConfirmOpen} />
           ) : (
-            <img src={post.mediaUrl} alt="Post media" />
+            <img src={post.mediaUrl} alt={post.caption || "Post media"} />
           )}
         </div>
         {post.caption && <p className="post-detail-caption">{post.caption}</p>}

@@ -38,18 +38,24 @@ body {
 
 body,
 button,
-input {
+input,
+textarea,
+select {
   font-family: inherit;
 }
 
 button,
 a,
-input {
+input,
+textarea,
+select {
   -webkit-tap-highlight-color: transparent;
 }
 
 button,
-input {
+input,
+textarea,
+select {
   font-size: inherit;
 }
 

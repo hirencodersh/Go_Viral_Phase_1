@@ -42,6 +42,14 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     return () => URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSubmitting) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isSubmitting, onClose]);
+
   const handleMediaChange = (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0] ?? null;
     setMediaError(null);
@@ -164,7 +172,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             onClick={onClose}
             disabled={isSubmitting}
           >
-            ×
+            <X aria-hidden="true" />
           </button>
         </header>
 
