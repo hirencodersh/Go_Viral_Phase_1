@@ -176,7 +176,13 @@ export function ProfilePage() {
   };
 
   const handlePostCreated = (post: Post) => {
-    if (post.author.id === user?.id) {
+    const authenticatedUserId = user?.id || user?._id;
+    const createdByAuthenticatedUser =
+      Boolean(authenticatedUserId) && post.author.id === authenticatedUserId;
+    const viewingAuthenticatedProfile =
+      !userId || userId === authenticatedUserId;
+
+    if (createdByAuthenticatedUser && viewingAuthenticatedProfile) {
       setProfilePosts((current) => [
         post,
         ...current.filter((item) => item.id !== post.id),
@@ -185,7 +191,7 @@ export function ProfilePage() {
         current ? { ...current, postCount: current.postCount + 1 } : current
       );
       setPublicProfile((current) =>
-        current && current._id === post.author.id
+        current && current._id === authenticatedUserId
           ? { ...current, postCount: current.postCount + 1 }
           : current
       );

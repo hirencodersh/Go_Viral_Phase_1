@@ -36,7 +36,7 @@ export function MainHeader({ user, onLogout, logoutBusy = false }: Props) {
             />
           ) : (
             <span className="header-account-avatar header-account-initial" aria-hidden="true">
-              {user?.fullName.charAt(0).toUpperCase()}
+              {user?.fullName ? user.fullName.charAt(0).toUpperCase() : "?"}
             </span>
           )}
           <strong className="header-account-name">{user?.fullName}</strong>

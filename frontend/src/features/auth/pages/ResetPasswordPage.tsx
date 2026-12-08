@@ -10,6 +10,7 @@ import {
 import TextInput from "../../../components/ui/TextInput";
 import { AuthLayout } from "../../../layouts/AuthLayout";
 import { authApi, getApiErrorMessage } from "../auth.api";
+import { useAuth } from "../hooks/useAuth";
 import {
   resetPasswordSchema,
   type ResetPasswordFormValues,
@@ -19,6 +20,7 @@ export function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const urlToken = searchParams.get("token");
   const retainedToken =
     typeof location.state === "object" &&
@@ -72,6 +74,8 @@ export function ResetPasswordPage() {
     setSubmitError(null);
     try {
       await authApi.resetPassword(values);
+      // Clear any existing auth session to ensure user sees Sign In page
+      await logout();
       navigate("/login", { replace: true });
     } catch (error) {
       setSubmitError(getApiErrorMessage(error));
