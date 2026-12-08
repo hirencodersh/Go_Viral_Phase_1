@@ -41,41 +41,63 @@ export function ProfilePage() {
   const [createPostOpen, setCreatePostOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(null);
+    setProfilePosts([]);
+
     const request = userId
-      ? Promise.all([
-          profileService.getPublicProfile(userId),
-          profileService.getUserPosts(userId),
-        ]).then(([nextPublicProfile, posts]) => {
-          setPublicProfile(nextPublicProfile);
-          setProfilePosts(posts);
-        })
-      : profileService.getProfile()
-          .then((currentProfile) => {
-            setProfile(currentProfile);
-            setPublicProfile(null);
-            updateUser({
-              id: currentProfile._id,
-              _id: currentProfile._id,
-              username: currentProfile.username,
-              email: currentProfile.email,
-              profilePhoto: currentProfile.profilePhoto,
-              bio: currentProfile.bio,
-              roles: currentProfile.roles,
+      ? (() => {
+          setProfile(null);
+          setOwnStats(null);
+          return Promise.all([
+            profileService.getPublicProfile(userId),
+            profileService.getUserPosts(userId),
+          ]).then(([nextPublicProfile, posts]) => {
+            if (!active) return;
+            setPublicProfile(nextPublicProfile);
+            setProfilePosts(posts);
+          });
+        })()
+      : (() => {
+          setPublicProfile(null);
+          setProfile(null);
+          setOwnStats(null);
+          return profileService.getProfile()
+            .then((currentProfile) => {
+              if (!active) return;
+              setProfile(currentProfile);
+              updateUser({
+                id: currentProfile._id,
+                _id: currentProfile._id,
+                username: currentProfile.username,
+                email: currentProfile.email,
+                profilePhoto: currentProfile.profilePhoto,
+                bio: currentProfile.bio,
+                roles: currentProfile.roles,
+              });
+              return Promise.all([
+                profileService.getUserPosts(currentProfile._id),
+                profileService.getPublicProfile(currentProfile._id),
+              ]).then(([posts, stats]) => {
+                if (!active) return;
+                setOwnStats(stats);
+                setProfilePosts(posts);
+              });
             });
-            return Promise.all([
-              profileService.getUserPosts(currentProfile._id),
-              profileService.getPublicProfile(currentProfile._id),
-            ]).then(([posts, stats]) => {
-              setOwnStats(stats);
-              setProfilePosts(posts);
-            });
-          })
+        })();
 
     request
-      .catch((caught) => setError(getApiErrorMessage(caught)))
-      .finally(() => setLoading(false));
+      .catch((caught) => {
+        if (active) setError(getApiErrorMessage(caught));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [updateUser, userId]);
 
   const saveProfile = async (input: { username: string; bio: string }) => {
