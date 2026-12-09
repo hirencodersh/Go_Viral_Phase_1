@@ -73,7 +73,7 @@ export function RegisterPage() {
             autoComplete="name"
             placeholder="Your name"
             minLength={2}
-            maxLength={80}
+            maxLength={15}
             {...fullNameField}
             onChange={(event) => {
               const input = event.currentTarget;

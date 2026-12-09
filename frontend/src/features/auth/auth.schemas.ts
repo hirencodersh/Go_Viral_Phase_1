@@ -36,7 +36,7 @@ export const registerSchema = z
       .string()
       .trim()
       .min(2, "Enter your full name")
-      .max(80)
+      .max(15, "Full name must be 15 characters or fewer")
       .regex(
         /^\p{L}[\p{L}\p{M}]*(?: +\p{L}[\p{L}\p{M}]*)*$/u,
         "Use letters and spaces only"

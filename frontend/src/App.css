@@ -1546,7 +1546,7 @@
   .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .profile-post-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .post-card-header { flex-wrap: wrap; }
-  .post-card-media img, .post-card-media video { max-height: 438px; }
+  .post-card-media img, .post-card-media video { max-height: 500px; }
   .post-card-media > .post-card-video { max-height: 320px; }
   .post-card-video .video-js { max-height: 320px; }
 }
@@ -1607,6 +1607,10 @@
   margin: 2px 0 3px;
   font-size: 28px;
   letter-spacing: -0.8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .profile-email {
   font-size: 12px;
@@ -1622,6 +1626,12 @@
   padding: 0;
   border: 0;
   line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .profile-stats {
   grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));

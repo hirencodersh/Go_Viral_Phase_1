@@ -24,7 +24,7 @@ const profileSchema = new Schema<ProfileRecord>(
       type: String,
       required: true,
       trim: true,
-      maxlength: 80,
+      maxlength: 15,
     },
     username: {
       type: String,
@@ -44,7 +44,7 @@ const profileSchema = new Schema<ProfileRecord>(
       type: String,
       default: "",
       trim: true,
-      maxlength: 250,
+      maxlength: 300,
     },
     roles: {
       type: [String],

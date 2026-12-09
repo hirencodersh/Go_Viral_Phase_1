@@ -290,9 +290,9 @@ export function ProfilePage() {
                 </div>
                 <div className="profile-details">
                   <span className="eyebrow">Profile</span>
-                  <h1>{publicProfile.fullName}</h1>
+                  <h1 title={publicProfile.fullName}>{publicProfile.fullName}</h1>
                   <p className="profile-username">@{publicProfile.username}</p>
-                <p className="profile-bio">{publicProfile.bio || "No bio added yet."}</p>
+                <p className="profile-bio" title={publicProfile.bio || "No bio added yet."}>{publicProfile.bio || "No bio added yet."}</p>
                   <div className="profile-stats">
                     <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
                     <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>

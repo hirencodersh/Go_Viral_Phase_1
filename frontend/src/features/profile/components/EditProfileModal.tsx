@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { UserProfile } from "../types/profile";
 
 const schema = z.object({
-  fullName: z.string().trim().min(2, "Enter your full name").max(80, "Full name must be 80 characters or fewer").regex(
+  fullName: z.string().trim().min(2, "Enter your full name").max(15, "Full name must be 15 characters or fewer").regex(
     /^\p{L}[\p{L}\p{M}]*(?: +\p{L}[\p{L}\p{M}]*)*$/u,
     "Use letters and spaces only"
   ),
@@ -12,7 +12,7 @@ const schema = z.object({
     /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/,
     "Use 3-30 letters, numbers, dots, or underscores"
   ),
-  bio: z.string().trim().max(250, "Bio must not exceed 250 characters"),
+  bio: z.string().trim().max(300, "Bio must not exceed 300 characters"),
 });
 
 interface Props {
@@ -64,7 +64,7 @@ export function EditProfileModal({ profile, busy, onClose, onSave }: Props) {
         <form onSubmit={submit} className="profile-edit-form">
           <label className="field-group">
             <span className="field-label">Full Name</span>
-            <input className="field-control" value={fullName} maxLength={80}
+            <input className="field-control" value={fullName} maxLength={15}
               onChange={(event) => setFullName(event.target.value)} disabled={busy} />
             {errors.fullName && <span className="field-error">{errors.fullName}</span>}
           </label>
@@ -75,9 +75,9 @@ export function EditProfileModal({ profile, busy, onClose, onSave }: Props) {
           </label>
           <label className="field-group">
             <span className="field-label">Bio</span>
-            <textarea className="field-control profile-textarea" value={bio} maxLength={250}
+            <textarea className="field-control profile-textarea" value={bio} maxLength={300}
               onChange={(event) => setBio(event.target.value)} disabled={busy} />
-            <span className="profile-counter">{bio.length}/250</span>
+            <span className="profile-counter">{bio.length}/300</span>
             {errors.bio && <span className="field-error">{errors.bio}</span>}
           </label>
           <div className="profile-modal-actions">

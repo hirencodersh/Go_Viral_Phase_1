@@ -713,11 +713,11 @@
         required: ["_id", "fullName", "username", "email", "profilePhoto", "bio", "roles"],
         properties: {
           _id: { type: "string" },
-          fullName: { type: "string", minLength: 2, maxLength: 80 },
+          fullName: { type: "string", minLength: 2, maxLength: 15 },
           username: { type: "string" },
           email: { type: "string", format: "email" },
           profilePhoto: { type: "string" },
-          bio: { type: "string", maxLength: 250 },
+          bio: { type: "string", maxLength: 300 },
           roles: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["fan", "creator"] } },
         },
       },
@@ -825,9 +825,9 @@
         type: "object",
         required: ["fullName", "username", "bio"],
         properties: {
-          fullName: { type: "string", minLength: 2, maxLength: 80 },
+          fullName: { type: "string", minLength: 2, maxLength: 15 },
           username: { type: "string", minLength: 3, maxLength: 30 },
-          bio: { type: "string", maxLength: 250 },
+          bio: { type: "string", maxLength: 300 },
         },
       },
       RoleUpdateRequest: {
@@ -860,7 +860,7 @@
           "termsAccepted",
         ],
         properties: {
-          fullName: { type: "string", minLength: 2, maxLength: 80 },
+          fullName: { type: "string", minLength: 2, maxLength: 15 },
           username: {
             type: "string",
             minLength: 3,

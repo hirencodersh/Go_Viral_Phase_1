@@ -33,7 +33,7 @@ const dateOfBirthSchema = z
 
 export const registerSchema = z
   .object({
-    fullName: z.string().trim().min(2).max(80),
+    fullName: z.string().trim().min(2).max(15, "Full name must be 15 characters or fewer"),
     username: z
       .string()
       .trim()

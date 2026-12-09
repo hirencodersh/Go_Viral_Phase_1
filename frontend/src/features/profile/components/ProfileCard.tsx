@@ -47,10 +47,10 @@ export function ProfileCard({
         </div>
         <div className="profile-details">
           <span className="eyebrow">Profile</span>
-          <h1 id="profile-information-title">{profile.fullName}</h1>
+          <h1 id="profile-information-title" title={profile.fullName}>{profile.fullName}</h1>
           <p className="profile-username">@{profile.username}</p>
           <p className="profile-email">{profile.email}</p>
-        <p className="profile-bio">{profile.bio || "No bio added yet."}</p>
+        <p className="profile-bio" title={profile.bio || "No bio added yet."}>{profile.bio || "No bio added yet."}</p>
         <div className="profile-stats profile-stats-inline">
           <div><strong>{postCount}</strong><span>Posts</span></div>
           <button type="button" onClick={onFollowers}>

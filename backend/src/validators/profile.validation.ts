@@ -5,7 +5,7 @@ export const profileUpdateSchema = z.object({
     .string()
     .trim()
     .min(2, "Enter your full name")
-    .max(80, "Full name must be 80 characters or fewer")
+    .max(15, "Full name must be 15 characters or fewer")
     .regex(
       /^\p{L}[\p{L}\p{M}]*(?: +\p{L}[\p{L}\p{M}]*)*$/u,
       "Use letters and spaces only"
@@ -18,7 +18,7 @@ export const profileUpdateSchema = z.object({
       /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/,
       "Username must be 3-30 characters and use letters, numbers, dots, or underscores"
     ),
-  bio: z.string().trim().max(250, "Bio must not exceed 250 characters").default(""),
+  bio: z.string().trim().max(300, "Bio must not exceed 300 characters").default(""),
 });
 
 export const rolesUpdateSchema = z.object({

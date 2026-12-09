@@ -46,8 +46,9 @@ video {
   }
 
   .dashboard-sidebar {
-    position: static;
-    top: auto;
+    position: sticky;
+    top: 76px;
+    z-index: 4;
     max-height: none;
     overflow-y: visible;
     min-height: 0;
@@ -249,8 +250,9 @@ video {
   }
 
   .dashboard-sidebar {
-    position: static;
-    top: auto;
+    position: sticky;
+    top: 112px;
+    z-index: 4;
     max-height: none;
     overflow-y: visible;
     min-height: 0;
@@ -461,7 +463,10 @@ video {
   .profile-details h1 {
     grid-area: name;
     max-width: 100%;
-    overflow-wrap: anywhere;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     margin: 0 0 2px;
     text-align: left;
     font-size: clamp(16px, 4.5vw, 20px);
