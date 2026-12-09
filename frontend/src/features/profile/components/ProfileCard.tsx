@@ -1,3 +1,4 @@
+import { Flame } from "lucide-react";
 import type { UserProfile } from "../types/profile";
 import { ProfilePhotoUpload } from "./ProfilePhotoUpload";
 
@@ -58,7 +59,12 @@ export function ProfileCard({
           <button type="button" onClick={onFollowing}>
             <strong>{followingCount}</strong><span>Following</span>
           </button>
-          {isCreator && <div><strong>{heat}</strong><span>Heat</span></div>}
+          {isCreator && (
+            <div>
+              <strong>{heat}</strong>
+              <span><Flame className="profile-stats-heat-icon" aria-hidden="true" />Heat</span>
+            </div>
+          )}
         </div>
         <div className="profile-role-pills" aria-label="Selected account type">
           <span>{activeRole}</span>

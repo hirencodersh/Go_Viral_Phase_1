@@ -62,13 +62,17 @@ middleware and API responses follow a consistent envelope.
 1. The frontend validates signup/login forms and sends JSON through the Vite
    `/api` proxy (or the configured API base URL).
 2. The backend validates and normalizes request data. Registration hashes
-   passwords with bcrypt before persistence; database unique indexes protect
-   against duplicate email/username races.
-3. Login/register issue a signed JWT in an `HttpOnly`, `SameSite=Lax` cookie.
+   passwords with bcrypt, creates an unverified account, and sends a six-digit
+   email code; database unique indexes protect against duplicate email/username
+   races.
+3. The backend stores only a keyed OTP hash, expires it after 10 minutes, and
+   marks the account verified after a valid code. Login is unavailable until
+   verification succeeds.
+4. Login issues a signed JWT in an `HttpOnly`, `SameSite=Lax` cookie.
    The production cookie is `Secure`. “Remember me” extends token/cookie life
    to 30 days; otherwise the cookie is a browser-session cookie and token life
    is one day.
-4. `GET /api/auth/me` verifies the cookie and returns only public user fields.
+5. `GET /api/auth/me` verifies the cookie and returns only public user fields.
    Logout clears the cookie. Expired and invalid tokens receive HTTP 401.
 
 ## Deployment notes

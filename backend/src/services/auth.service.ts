@@ -5,6 +5,10 @@ import { User } from "../models/User";
 import { getJwtSecret } from "../config/env";
 import { AppError } from "../utils/AppError";
 import { AGE_RESTRICTION_MESSAGE, calculateAge } from "../utils/age";
+import {
+  assertEmailVerificationConfigured,
+  emailVerificationService,
+} from "./emailVerification.service";
 import type {
   AuthResult,
   LoginInput,
@@ -66,12 +70,13 @@ const duplicateField = (error: unknown): string | undefined => {
 };
 
 export const authService = {
-  async register(input: RegisterInput): Promise<AuthResult> {
+  async register(input: RegisterInput): Promise<void> {
     const { fullName, username, email, dateOfBirth, password, termsAccepted } = input;
     const birthDate = new Date(`${dateOfBirth}T00:00:00.000Z`);
     if ((calculateAge(birthDate) ?? -1) < 18) {
       throw new AppError(403, AGE_RESTRICTION_MESSAGE);
     }
+    assertEmailVerificationConfigured();
 
     const existingEmail = await User.findOne({ email }).select("email");
     if (existingEmail) {
@@ -91,6 +96,7 @@ export const authService = {
     try {
       user = await User.create({
         email,
+        emailVerified: false,
         dateOfBirth: birthDate,
         password: passwordHash,
         termsAccepted,
@@ -125,17 +131,24 @@ export const authService = {
       throw error;
     }
 
-    return {
-      token: createToken(user._id.toString(), false, birthDate),
-      rememberMe: false,
-      user: toPublicUser(user, profile),
-    };
+    try {
+      await emailVerificationService.sendRegistrationCode(email);
+    } catch (error) {
+      // Keep the pending registration so the user can request a code again.
+      if (!(error instanceof AppError) || error.statusCode !== 503) {
+        throw error;
+      }
+      console.error("Initial email verification send failed; user may resend.");
+    }
   },
 
   async login(input: LoginInput): Promise<AuthResult> {
     const user = await User.findOne({ email: input.email }).select("+password");
     if (!user || !(await bcrypt.compare(input.password, user.password))) {
       throw new AppError(401, "Invalid email or password");
+    }
+    if (user.emailVerified !== true) {
+      throw new AppError(403, "Email verification required. Verify your email before signing in.");
     }
     if (user.dateOfBirth && (calculateAge(user.dateOfBirth) ?? -1) < 18) {
       throw new AppError(403, AGE_RESTRICTION_MESSAGE);

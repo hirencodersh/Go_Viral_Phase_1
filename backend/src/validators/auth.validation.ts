@@ -65,6 +65,15 @@ export const forgotPasswordSchema = z.object({
   email: emailSchema,
 });
 
+export const verifyEmailSchema = z.object({
+  email: emailSchema,
+  otp: z.string().regex(/^\d{6}$/, "Enter the six-digit verification code"),
+});
+
+export const resendEmailOtpSchema = z.object({
+  email: emailSchema,
+});
+
 export const resetPasswordSchema = z
   .object({
     token: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/),

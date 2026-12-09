@@ -69,10 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [retryCount]);
 
   const register = useCallback(async (input: RegisterFormValues) => {
-    const registeredUser = await authApi.register(input);
-    setUser(registeredUser);
-    setAgeRestricted(false);
-    setInitializationError(null);
+    await authApi.register(input);
   }, []);
 
   const login = useCallback(async (input: LoginFormValues) => {

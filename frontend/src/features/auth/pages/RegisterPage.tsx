@@ -41,7 +41,7 @@ export function RegisterPage() {
     setSubmitError(null);
     try {
       await createAccount(values);
-      navigate("/dashboard", { replace: true });
+      navigate("/verify-email", { replace: true, state: { email: values.email } });
     } catch (error) {
       if (isAgeRestrictedError(error)) {
         navigate("/dashboard/age-restricted", { replace: true });

@@ -33,12 +33,16 @@ interface ApiError {
 }
 
 export const authApi = {
-  async register(input: RegisterFormValues): Promise<AuthUser> {
-    const response = await apiClient.post<ApiEnvelope<AuthData>>(
-      "/auth/register",
-      input
-    );
-    return response.data.data.user;
+  async register(input: RegisterFormValues): Promise<void> {
+    await apiClient.post("/auth/register", input);
+  },
+
+  async verifyEmail(input: { email: string; otp: string }): Promise<void> {
+    await apiClient.post("/auth/verify-email", input);
+  },
+
+  async resendEmailOtp(email: string): Promise<void> {
+    await apiClient.post("/auth/resend-email-otp", { email });
   },
 
   async login(input: LoginFormValues): Promise<AuthUser> {

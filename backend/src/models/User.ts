@@ -21,6 +21,28 @@ const userSchema = new Schema(
       trim: true,
       maxlength: 254,
     },
+    emailVerified: {
+      type: Boolean,
+      required: true,
+      default: false,
+    },
+    emailVerificationOtpHash: {
+      type: String,
+      select: false,
+    },
+    emailVerificationOtpExpiresAt: {
+      type: Date,
+      select: false,
+    },
+    emailVerificationOtpSentAt: {
+      type: Date,
+      select: false,
+    },
+    emailVerificationOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
     dateOfBirth: {
       type: Date,
       required: true,

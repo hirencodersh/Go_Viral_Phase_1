@@ -4,7 +4,7 @@
     title: "Social Media Platform API",
     version: "1.0.0",
     description:
-      "REST API for the Socially application. Register and login return a JWT for `Authorization: Bearer <token>` and also set an HttpOnly `social_access_token` cookie for browser sessions.",
+      "REST API for the Socially application. Registration requires email verification; login returns a JWT for `Authorization: Bearer <token>` and sets an HttpOnly `social_access_token` cookie for browser sessions.",
   },
   servers: [
     {
@@ -64,7 +64,7 @@
         tags: ["Authentication"],
         summary: "Register an account",
         description:
-          "Creates an account, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 20 characters.",
+          "Creates a pending account and sends a six-digit email verification code. Registration does not start a session. The code expires after 10 minutes. Passwords must be 8 to 20 characters.",
         requestBody: {
           required: true,
           content: {
@@ -83,18 +83,11 @@
           },
         },
         responses: {
-          "201": {
-            description: "Account created and session cookie set",
-            headers: {
-              "Set-Cookie": {
-                description:
-                  "HttpOnly session cookie for browser clients. The response body also contains a JWT for Bearer authentication.",
-                schema: { type: "string" },
-              },
-            },
+          "202": {
+            description: "Pending account created; email verification is required",
             content: {
               "application/json": {
-                schema: { $ref: "#/components/schemas/AuthResponse" },
+                schema: { $ref: "#/components/schemas/EmailVerificationResponse" },
               },
             },
           },
@@ -103,7 +96,41 @@
           "409": { $ref: "#/components/responses/ConflictError" },
           "413": { $ref: "#/components/responses/PayloadTooLarge" },
           "429": { $ref: "#/components/responses/RateLimitError" },
+          "503": { $ref: "#/components/responses/ServiceUnavailableError" },
           "500": { $ref: "#/components/responses/ServerError" },
+        },
+      },
+    },
+    "/api/auth/verify-email": {
+      post: {
+        tags: ["Authentication"],
+        summary: "Verify a registration email",
+        description: "Checks a six-digit code. Codes expire after 10 minutes and allow five attempts.",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { $ref: "#/components/schemas/VerifyEmailRequest" } } },
+        },
+        responses: {
+          "200": { description: "Email verified; the user can now sign in" },
+          "400": { $ref: "#/components/responses/ValidationError" },
+          "429": { $ref: "#/components/responses/RateLimitError" },
+          "503": { $ref: "#/components/responses/ServiceUnavailableError" },
+        },
+      },
+    },
+    "/api/auth/resend-email-otp": {
+      post: {
+        tags: ["Authentication"],
+        summary: "Resend a registration verification code",
+        description: "Applies a 60-second per-account cooldown and returns the same accepted response for unknown, already verified, or cooling-down email addresses.",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { $ref: "#/components/schemas/ForgotPasswordRequest" } } },
+        },
+        responses: {
+          "202": { description: "Request accepted" },
+          "400": { $ref: "#/components/responses/ValidationError" },
+          "429": { $ref: "#/components/responses/RateLimitError" },
         },
       },
     },
@@ -144,7 +171,10 @@
           },
           "400": { $ref: "#/components/responses/ValidationError" },
           "401": { $ref: "#/components/responses/UnauthorizedError" },
-          "403": { $ref: "#/components/responses/AgeRestrictionError" },
+          "403": {
+            description: "Age restriction or email verification required",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+          },
           "413": { $ref: "#/components/responses/PayloadTooLarge" },
           "429": { $ref: "#/components/responses/RateLimitError" },
           "500": { $ref: "#/components/responses/ServerError" },
@@ -864,6 +894,27 @@
           },
         },
       },
+      VerifyEmailRequest: {
+        type: "object",
+        required: ["email", "otp"],
+        properties: {
+          email: { type: "string", format: "email", maxLength: 254 },
+          otp: { type: "string", pattern: "^\\d{6}$", example: "012345" },
+        },
+      },
+      EmailVerificationResponse: {
+        type: "object",
+        required: ["success", "message", "data"],
+        properties: {
+          success: { type: "boolean", example: true },
+          message: { type: "string" },
+          data: {
+            type: "object",
+            required: ["emailVerificationRequired"],
+            properties: { emailVerificationRequired: { type: "boolean", example: true } },
+          },
+        },
+      },
       LoginRequest: {
         type: "object",
         required: ["email", "password"],
@@ -1060,7 +1111,7 @@
         },
       },
       ServiceUnavailableError: {
-        description: "Password reset email is not configured or could not be delivered",
+        description: "Required email functionality is not configured or could not be completed",
         content: {
           "application/json": {
             schema: { $ref: "#/components/schemas/ErrorResponse" },

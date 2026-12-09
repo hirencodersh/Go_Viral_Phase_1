@@ -4,13 +4,14 @@ import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
 import { authService } from "../services/auth.service";
 import { passwordResetService } from "../services/passwordReset.service";
-import type { LoginInput, RegisterInput } from "../types/auth.types";
+import { emailVerificationService } from "../services/emailVerification.service";
+import type { AuthResult, LoginInput, RegisterInput } from "../types/auth.types";
 
 const rememberMeCookieAge = 30 * 24 * 60 * 60 * 1000;
 
 const sendAuthResponse = (
   res: Parameters<RequestHandler>[1],
-  result: Awaited<ReturnType<typeof authService.login | typeof authService.register>>,
+  result: AuthResult,
   statusCode = 200
 ) => {
   const cookieOptions = authCookieOptions();
@@ -31,8 +32,36 @@ const sendAuthResponse = (
 };
 
 export const register = asyncHandler(async (req, res) => {
-  const result = await authService.register(req.body as RegisterInput);
-  sendAuthResponse(res, result, 201);
+  await authService.register(req.body as RegisterInput);
+  res.status(202).json({
+    success: true,
+    message: "Registration started. Enter the verification code sent to your email.",
+    data: { emailVerificationRequired: true },
+  });
+});
+
+export const verifyEmail = asyncHandler(async (req, res) => {
+  await emailVerificationService.verifyCode(req.body.email, req.body.otp);
+  res.status(200).json({
+    success: true,
+    message: "Email verified. You can now sign in.",
+    data: null,
+  });
+});
+
+export const resendEmailOtp = asyncHandler(async (req, res) => {
+  try {
+    await emailVerificationService.resendCode(req.body.email);
+  } catch (error) {
+    if (!(error instanceof AppError) || ![429, 503].includes(error.statusCode)) {
+      throw error;
+    }
+  }
+  res.status(202).json({
+    success: true,
+    message: "If this email has a pending verification and resend is available, a code will be sent.",
+    data: null,
+  });
 });
 
 export const login = asyncHandler(async (req, res) => {

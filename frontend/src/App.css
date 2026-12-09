@@ -1491,6 +1491,7 @@
   line-height: 1.2;
   text-align: center;
 }
+.profile-stats-heat-icon { width: 12px; height: 12px; color: #df7835; }
 .profile-stats-own { max-width: 520px; }
 .follow-button-wrap { display: inline-grid; justify-items: end; gap: 5px; }
 .follow-button-wrap .button-compact { min-height: 32px; padding: 7px 11px; font-size: 11px; }
@@ -1545,7 +1546,7 @@
   .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .profile-post-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .post-card-header { flex-wrap: wrap; }
-  .post-card-media img, .post-card-media video { max-height: 320px; }
+  .post-card-media img, .post-card-media video { max-height: 438px; }
   .post-card-media > .post-card-video { max-height: 320px; }
   .post-card-video .video-js { max-height: 320px; }
 }

@@ -1,0 +1,106 @@
+.email-otp-card {
+  width: min(100%, 410px);
+}
+
+.email-otp-form {
+  gap: 16px;
+  margin-top: 23px;
+}
+
+.email-otp-code-field {
+  display: grid;
+  gap: 8px;
+}
+
+.email-otp-digits {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(6px, 1.6vw, 10px);
+}
+
+.email-otp-digit {
+  width: 100%;
+  min-width: 0;
+  height: 51px;
+  padding: 0;
+  color: #1b3928;
+  background: #f5f8f6;
+  border: 1px solid #dfe8e1;
+  border-radius: 9px;
+  font-size: 21px;
+  font-weight: 700;
+  text-align: center;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.email-otp-digit:focus {
+  background: #fff;
+  border-color: var(--color-primary-dark);
+  box-shadow: 0 0 0 3px rgba(74, 221, 130, 0.16);
+  outline: none;
+}
+
+.email-otp-digit-error {
+  border-color: #e2a29b;
+}
+
+.email-otp-code-error {
+  margin-top: -1px;
+}
+
+.email-otp-resend {
+  margin-top: -3px;
+  color: var(--color-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.email-otp-resend button {
+  padding: 0;
+  color: var(--color-primary-dark);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.email-otp-resend button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.email-otp-resend button:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.email-otp-cancel {
+  margin-top: -7px;
+}
+
+@media (max-width: 767px) {
+  .email-otp-card {
+    width: min(100%, 440px);
+  }
+
+  .email-otp-form {
+    gap: 14px;
+    margin-top: 20px;
+  }
+
+  .email-otp-digit {
+    height: 48px;
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 360px) {
+  .email-otp-digits {
+    gap: 5px;
+  }
+
+  .email-otp-digit {
+    height: 44px;
+    font-size: 18px;
+  }
+}

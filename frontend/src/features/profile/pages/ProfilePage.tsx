@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Flame } from "lucide-react";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { profileService } from "../services/profileService";
@@ -297,7 +297,12 @@ export function ProfilePage() {
                     <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
                     <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
                     <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
-                    {publicProfile.roles.includes("creator") && <div><strong>{publicProfile.heat}</strong><span>Heat</span></div>}
+                    {publicProfile.roles.includes("creator") && (
+                      <div>
+                        <strong>{publicProfile.heat}</strong>
+                        <span><Flame className="profile-stats-heat-icon" aria-hidden="true" />Heat</span>
+                      </div>
+                    )}
                   </div>
               {!publicProfile.isOwnProfile && (
                 <div className="profile-public-actions">

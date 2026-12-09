@@ -27,6 +27,7 @@ const environmentSchema = z
     AGENTMAIL_API_KEY: z.string().trim().optional(),
     AGENTMAIL_INBOX_ID: z.string().trim().optional(),
     BREVO_API_KEY: z.string().trim().optional(),
+    EMAIL_OTP_SECRET: z.string().min(32).optional(),
   })
   .superRefine((config, context) => {
     if (config.NODE_ENV === "production" && !process.env.CLIENT_URL) {

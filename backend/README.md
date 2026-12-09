@@ -15,8 +15,9 @@ if (!(Test-Path .env.development)) { Copy-Item .env.example .env.development }
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-Set the generated value as `JWT_SECRET` in `.env.development`, then start the
-API:
+Set the generated value as `JWT_SECRET` in `.env.development`. Generate
+another independent random value for `EMAIL_OTP_SECRET` in the same file, then
+start the API:
 
 ```powershell
 npm run dev
@@ -33,7 +34,9 @@ field-level `errors`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/auth/register` | Validate and create an account |
+| `POST` | `/api/auth/register` | Create a pending account and send a six-digit email verification code |
+| `POST` | `/api/auth/verify-email` | Verify the registration code and enable login |
+| `POST` | `/api/auth/resend-email-otp` | Resend a code after the 60-second cooldown |
 | `POST` | `/api/auth/login` | Verify credentials and start a session |
 | `POST` | `/api/auth/forgot-password` | Email a single-use password reset link |
 | `POST` | `/api/auth/reset-password` | Set a new password with a valid reset token |
@@ -54,7 +57,17 @@ only where that directory is still present.
 MongoDB keeps account credentials in `users`, public profile details in
 `profiles` (one profile per user), and media post metadata in `posts`.
 On startup, existing profile fields are copied from `users` into `profiles`
-before the legacy fields are removed.
+before the legacy fields are removed. Accounts that predate email verification
+are marked verified so existing users can keep signing in.
+
+New registrations remain pending until the six-digit code is verified. Codes
+expire after 10 minutes, allow five attempts, and can be resent once per minute.
+Set `EMAIL_OTP_SECRET` to a separate random secret of at least 32 characters;
+keep it stable across deploys so issued codes remain verifiable. Configure the
+existing AgentMail, Brevo, or SMTP sender as usual. Registration returns HTTP
+202 without a session cookie. Resend responses are generic, including while a
+cooldown is active. After verification, users sign in through the
+existing login endpoint. Password reset remains independent and unchanged.
 
 Password reset supports AgentMail, Brevo's email API, and generic SMTP
 providers. To use AgentMail, set `AGENTMAIL_API_KEY` and
@@ -104,9 +117,10 @@ prints credentials.
 The password-reset URL is generated on the backend from `CLIENT_URL`; it does
 not require or expose an SMTP or application URL variable in the frontend.
 
-Register and login return a JWT in `data.token`. Send it on protected API
-requests with `Authorization: Bearer <token>`. The same token is also issued in
-an HttpOnly cookie for browser clients; production cookies use `Secure`,
+Login returns a JWT in `data.token`. Send it on protected API requests with
+`Authorization: Bearer <token>`. The same token is also issued in an HttpOnly
+cookie for browser clients; registration does not issue a session before email
+verification. Production cookies use `Secure`,
 `SameSite=None`, and `Partitioned` for cross-site frontend/API deployments.
 The frontend continues to use the cookie and does not store the JWT in
 JavaScript. State-changing browser requests are checked against `CLIENT_URL`
@@ -178,6 +192,7 @@ provider (do not commit a production `.env` file):
 | `SERVE_FRONTEND` | `true` only when the backend deployment also builds and serves `frontend/dist`; otherwise leave unset or use `false` |
 | `MONGO_URI` | Production MongoDB connection string |
 | `JWT_SECRET` | A unique random secret of at least 32 characters |
+| `EMAIL_OTP_SECRET` | A separate random secret of at least 32 characters for hashing verification codes |
 | `CLIENT_URL` | Exact deployed frontend origin, e.g. `https://your-app.vercel.app` |
 | `AGENTMAIL_API_KEY`, `AGENTMAIL_INBOX_ID` | AgentMail API key and sending inbox; when set, email is sent through AgentMail's HTTPS API |
 | `BREVO_API_KEY` | Optional Brevo API key; used when AgentMail is not configured |
@@ -192,7 +207,7 @@ For a full-stack Vercel deployment, set the Vercel project root to the
 repository root. The root `vercel.json` builds the Vite app and deploys
 `api/[...path].ts` as the Express API function. Keep `VITE_API_BASE_URL` unset
 or set it to `/api`; this keeps session cookies same-origin. Set `NODE_ENV` to
-`production`, plus `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, and the three
+`production`, plus `MONGO_URI`, `JWT_SECRET`, `EMAIL_OTP_SECRET`, `CLIENT_URL`, and the three
 Cloudinary variables in Vercel's backend environment. `CLIENT_URL` must be the
 production Vercel origin. Never expose backend secrets as `VITE_` variables.
 

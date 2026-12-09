@@ -1,7 +1,8 @@
+import axios from "axios";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import TextInput from "../../../components/ui/TextInput";
 import { AuthLayout } from "../../../layouts/AuthLayout";
 import { getApiErrorMessage } from "../auth.api";
@@ -12,6 +13,8 @@ import { loginSchema, type LoginFormValues } from "../auth.schemas";
 export function LoginPage() {
   const { login, initializationError } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const navigationState = location.state as { email?: string; emailVerified?: boolean } | null;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -20,7 +23,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "", rememberMe: false },
+    defaultValues: { email: navigationState?.email ?? "", password: "", rememberMe: false },
   });
   const emailField = register("email");
 
@@ -32,6 +35,14 @@ export function LoginPage() {
     } catch (error) {
       if (isAgeRestrictedError(error)) {
         navigate("/dashboard/age-restricted", { replace: true });
+        return;
+      }
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.status === 403 &&
+        error.response.data?.message === "Email verification required. Verify your email before signing in."
+      ) {
+        navigate("/verify-email", { replace: true, state: { email: values.email } });
         return;
       }
       setSubmitError(getApiErrorMessage(error));
@@ -50,6 +61,11 @@ export function LoginPage() {
         {initializationError && (
           <div className="form-alert form-alert-warning" role="status">
             Your saved session couldn’t be checked. You can still sign in.
+          </div>
+        )}
+        {navigationState?.emailVerified && (
+          <div className="form-alert form-alert-warning" role="status">
+            Your email is verified. Sign in to continue.
           </div>
         )}
         {submitError && (

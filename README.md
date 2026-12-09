@@ -1,8 +1,8 @@
 # Social Media Platform
 
 An Instagram-inspired social portal with a React/TypeScript frontend and an
-Express/TypeScript REST API. Phase 1 provides registration, login, logout,
-session checks, and a protected dashboard shell.
+Express/TypeScript REST API. Phase 1 provides email-verified registration,
+login, logout, session checks, and a protected dashboard shell.
 
 ## Architecture
 
@@ -53,7 +53,8 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
 Set the generated random value as `JWT_SECRET` in
-`backend/.env.development`, then start the backend:
+`backend/.env.development`. Generate another independent random value for
+`EMAIL_OTP_SECRET` in the same file, then start the backend:
 
 ```powershell
 npm run dev
@@ -75,6 +76,8 @@ Environment files are ignored by Git.
 ## Authentication endpoints
 
 - `POST /api/auth/register`
+- `POST /api/auth/verify-email`
+- `POST /api/auth/resend-email-otp`
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
 - `GET /api/auth/me`
@@ -119,7 +122,7 @@ Cloudinary variables when creating the Render service.
 4. In the Render Dashboard, create a Blueprint from this repository and select
    the root `render.yaml`. Enter the **new** Atlas URI as the `MONGO_URI`
    secret when prompted; never put it in a committed file. Render generates
-   `JWT_SECRET` automatically.
+   `JWT_SECRET` and `EMAIL_OTP_SECRET` automatically.
 5. If Render assigns a different service hostname, update both `CLIENT_URL`
    and `PUBLIC_API_URL` to that exact `https://` URL, then redeploy.
 
@@ -129,9 +132,10 @@ Render may require a different unique service name; use the URL shown in its
 Dashboard and set both URL variables to match. The API health check is at
 `/api/health`, and Swagger UI is at `/api-docs`.
 
-For production, provide `NODE_ENV=production`, `MONGO_URI`, a generated
-`JWT_SECRET` of at least 32 characters, and the exact `CLIENT_URL`. Keep the
-frontend/API on the same site for the default `SameSite=Lax` cookie policy.
+For production, provide `NODE_ENV=production`, `MONGO_URI`, generated
+`JWT_SECRET` and `EMAIL_OTP_SECRET` values of at least 32 characters, and the
+exact `CLIENT_URL`. Keep the frontend/API on the same site for the default
+`SameSite=Lax` cookie policy.
 Cross-site deployments need an explicit CSRF-token strategy.
 
 The API trusts exactly one reverse-proxy hop in production when resolving
@@ -150,7 +154,8 @@ The project Node version is pinned to 22.x; set Vercel's Node.js version to
 22.x as well. In Vercel, set the project root to the repository root and do not
 override these commands. Configure these
 Production environment variables: `NODE_ENV=production`,
-`MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` (the production Vercel origin), and
+`MONGO_URI`, `JWT_SECRET`, `EMAIL_OTP_SECRET` (a separate random secret of at
+least 32 characters), `CLIENT_URL` (the production Vercel origin), and
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
 Keep secrets in Vercel's backend environment only; do not prefix them with
 `VITE_`. The ignored `backend/.env.development` file is for local development

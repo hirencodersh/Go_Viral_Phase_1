@@ -13,7 +13,7 @@ const getSuccessMessage = (method: string, url: string): string | null => {
   const path = url.split("?")[0];
   if (path === "/uploads/signature") return null;
   if (path === "/auth/login" || path === "/auth/logout") return null;
-  if (path === "/auth/register") return "Your account is ready. Welcome to Socially!";
+  if (path === "/auth/register") return "Check your email for a verification code.";
   if (path === "/auth/forgot-password") return "If that email is registered, password reset instructions are on the way.";
   if (path === "/auth/reset-password") return "Your password has been updated.";
   if (path === "/users/profile" && method === "PUT") return "Your profile has been updated.";

@@ -55,12 +55,8 @@ describe("Authentication API", () => {
     expect(service.register).not.toHaveBeenCalled();
   });
 
-  it("registers a user and sets an HttpOnly authentication cookie", async () => {
-    service.register.mockResolvedValue({
-      token: "signed-token",
-      rememberMe: false,
-      user,
-    });
+  it("starts registration without issuing a session before email verification", async () => {
+    service.register.mockResolvedValue(undefined);
 
     const response = await request(app).post("/api/auth/register").send({
       fullName: "Taylor Sample",
@@ -72,12 +68,12 @@ describe("Authentication API", () => {
       termsAccepted: true,
     });
 
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(202);
     expect(response.body).toMatchObject({
       success: true,
-      data: { user, token: "signed-token" },
+      data: { emailVerificationRequired: true },
     });
-    expect(response.headers["set-cookie"][0]).toContain("HttpOnly");
+    expect(response.headers["set-cookie"]).toBeUndefined();
     expect(service.register).toHaveBeenCalledWith(
       expect.objectContaining({
         username: "taylor.sample",
@@ -205,14 +201,14 @@ describe("Authentication API", () => {
     expect(response.body.message).toBe("Invalid email or password");
   });
 
-  it("rejects registration passwords over 10 characters at the API boundary", async () => {
+  it("rejects registration passwords over 20 characters at the API boundary", async () => {
     const response = await request(app).post("/api/auth/register").send({
       fullName: "Taylor Sample",
       username: "taylor.sample",
       email: "taylor@example.com",
       dateOfBirth: "1990-05-12",
-      password: "12345678901",
-      confirmPassword: "12345678901",
+      password: "123456789012345678901",
+      confirmPassword: "123456789012345678901",
       termsAccepted: true,
     });
 
@@ -221,7 +217,7 @@ describe("Authentication API", () => {
       expect.arrayContaining([
         expect.objectContaining({
           field: "password",
-          message: "Password maximum length is 10 characters.",
+          message: "Password maximum length is 20 characters.",
         }),
       ])
     );
@@ -231,7 +227,7 @@ describe("Authentication API", () => {
   it("rejects malformed email and overlong passwords at the login API boundary", async () => {
     const response = await request(app).post("/api/auth/login").send({
       email: "not-an-email",
-      password: "12345678901",
+      password: "123456789012345678901",
       rememberMe: false,
     });
 
@@ -244,7 +240,7 @@ describe("Authentication API", () => {
         }),
         expect.objectContaining({
           field: "password",
-          message: "Password maximum length is 10 characters.",
+          message: "Password maximum length is 20 characters.",
         }),
       ])
     );

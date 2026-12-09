@@ -14,6 +14,12 @@ const connectDB = async (): Promise<void> => {
 
   await mongoose.connect(mongoURI, { serverSelectionTimeoutMS: 10000 });
   await Promise.all([User.init(), Profile.init(), Post.init()]);
+  // Users created before email verification existed already completed the
+  // previous registration flow, so preserve their access during rollout.
+  await User.updateMany(
+    { emailVerified: { $exists: false } },
+    { $set: { emailVerified: true } }
+  );
   await migrateLegacyProfiles();
 
   console.log("MongoDB connected successfully!");
