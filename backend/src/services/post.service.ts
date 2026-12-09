@@ -78,6 +78,14 @@ export const extractHashtags = (caption: string): string[] => {
   return hashtags;
 };
 
+const removeHashtags = (caption: string): string =>
+  caption
+    .replace(/(^|[^\p{L}\p{N}_])#[\p{L}\p{N}_]+/gu, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
 const cursorPayloadSchema = z.object({
   id: z.string().regex(/^[a-f\d]{24}$/i),
   createdAt: z.string().datetime(),
@@ -123,7 +131,7 @@ const toPostEntry = (post: {
   return {
     id: post._id.toString(),
     title: post.title || "",
-    caption: post.caption,
+    caption: removeHashtags(post.caption),
     hashtags: post.hashtags || [],
     engagementCredits: post.engagementCredits || 0,
     isLiked: false,
@@ -143,7 +151,10 @@ const toPostEntry = (post: {
 const authorPopulation = {
   path: "author",
   select: "_id",
-  populate: { path: "profile", select: "username fullName profilePhoto roles" },
+  populate: {
+    path: "profile",
+    select: "user username fullName profilePhoto roles",
+  },
 };
 
 const getPostId = (postId: string): Types.ObjectId => {
@@ -200,7 +211,7 @@ export const postService = {
       mediaUrl: input.mediaUrl,
       mediaType: input.mediaType,
       title: input.title || "",
-      caption: input.caption,
+      caption: removeHashtags(input.caption),
       hashtags: extractHashtags(input.caption),
       engagementCredits: 0,
       rightsAttestation: input.rightsAttestation
@@ -226,7 +237,7 @@ export const postService = {
     input: UpdatePostInput
   ): Promise<PostEntry> {
     const $set: Record<string, unknown> = {
-      caption: input.caption,
+      caption: removeHashtags(input.caption),
       hashtags: extractHashtags(input.caption),
     };
     if (input.title !== undefined) $set.title = input.title;

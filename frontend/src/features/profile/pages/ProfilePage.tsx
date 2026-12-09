@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { getApiErrorMessage } from "../../auth/auth.api";
@@ -24,7 +24,14 @@ import { MainSidebar } from "../../dashboard/MainSidebar";
 export function ProfilePage() {
   const { user, logout, updateUser } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { userId } = useParams<{ userId: string }>();
+  const previousPath = (location.state as { from?: unknown } | null)?.from;
+  const previousProfilePath =
+    typeof previousPath === "string" &&
+    (previousPath === "/profile" || previousPath.startsWith("/profile/"))
+      ? previousPath
+      : null;
   const canCreatePosts = user?.roles.includes("creator") ?? false;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [publicProfile, setPublicProfile] = useState<PublicUserProfile | null>(null);
@@ -258,34 +265,42 @@ export function ProfilePage() {
         />
         <main className="profile-page">
           <header className="profile-page-header">
-            <Link to="/dashboard" className="profile-back"><ArrowLeft aria-hidden="true" /> Back to dashboard</Link>
+            <Link
+              to={previousProfilePath ?? "/dashboard"}
+              className="profile-back"
+            >
+              <ArrowLeft aria-hidden="true" />
+              {previousProfilePath ? "Back to profile" : "Back to dashboard"}
+            </Link>
           </header>
           <div className="profile-page-content">
         {error && <div className="profile-notice profile-notice-error" role="alert">{error}</div>}
         {publicProfile && (
           <>
             <section className="profile-card profile-information public-profile-card">
-              <div className="profile-photo-column">
-                {publicProfile.profilePhoto ? (
-                  <img className="profile-photo" src={publicProfile.profilePhoto} alt={`${publicProfile.username}'s profile`} />
-                ) : (
-                  <div className="profile-photo profile-photo-default" aria-label={`${publicProfile.username}'s default avatar`}>
-                    {publicProfile.username.charAt(0).toUpperCase()}
-                  </div>
-                )}
-              </div>
-              <div className="profile-details">
-                <span className="eyebrow">Profile</span>
-                <h1>{publicProfile.fullName}</h1>
-                <p className="profile-username">@{publicProfile.username}</p>
-                <p className="profile-bio">{publicProfile.bio || "No bio added yet."}</p>
-                <div className="profile-stats">
-                  <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
-                  <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
-                  <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
-                  {publicProfile.roles.includes("creator") && <div><strong>{publicProfile.heat}</strong><span>Heat</span></div>}
+              <div className="profile-mobile-summary">
+                <div className="profile-photo-column">
+                  {publicProfile.profilePhoto ? (
+                    <img className="profile-photo" src={publicProfile.profilePhoto} alt={`${publicProfile.username}'s profile`} />
+                  ) : (
+                    <div className="profile-photo profile-photo-default" aria-label={`${publicProfile.username}'s default avatar`}>
+                      {publicProfile.username.charAt(0).toUpperCase()}
+                    </div>
+                  )}
                 </div>
-                {!publicProfile.isOwnProfile && (
+                <div className="profile-details">
+                  <span className="eyebrow">Profile</span>
+                  <h1>{publicProfile.fullName}</h1>
+                  <p className="profile-username">@{publicProfile.username}</p>
+                <p className="profile-bio">{publicProfile.bio || "No bio added yet."}</p>
+                  <div className="profile-stats">
+                    <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
+                    <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
+                    <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
+                    {publicProfile.roles.includes("creator") && <div><strong>{publicProfile.heat}</strong><span>Heat</span></div>}
+                  </div>
+              {!publicProfile.isOwnProfile && (
+                <div className="profile-public-actions">
                   <FollowButton
                     userId={publicProfile._id}
                     roles={publicProfile.roles}
@@ -302,7 +317,9 @@ export function ProfilePage() {
                         : current)
                     }
                   />
-                )}
+                </div>
+              )}
+              </div>
               </div>
             </section>
           </>

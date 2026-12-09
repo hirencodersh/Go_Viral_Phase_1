@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Image, Search, UserRound } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../auth/auth.api";
 import { PostDetailModal } from "../posts/components/PostDetailModal";
 import type { Post } from "../posts/posts.api";
@@ -25,6 +25,7 @@ interface ApiEnvelope<T> {
 
 export function SearchBar() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [resultsQuery, setResultsQuery] = useState("");
@@ -140,7 +141,9 @@ export function SearchBar() {
                           setQuery("");
                           setResults(null);
                           setIsFocused(false);
-                          navigate(`/profile/${person.id}`);
+                          navigate(`/profile/${person.id}`, {
+                            state: { from: location.pathname },
+                          });
                         }}
                       >
                         <UserRound aria-hidden="true" />

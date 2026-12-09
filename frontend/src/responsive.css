@@ -401,74 +401,134 @@ video {
   }
 
   .profile-information {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    justify-items: center;
-    padding: 20px 14px 16px;
-    text-align: center;
+    display: block;
+    padding: 16px 14px;
+    text-align: left;
+  }
+
+  .profile-mobile-summary {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas:
+      "photo name"
+      "photo username"
+      "photo stats"
+      "bio bio"
+      "role role"
+      "actions actions";
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 3px;
+    width: 100%;
   }
 
   .profile-photo-column {
-    width: min(100%, 220px);
+    grid-area: photo;
+    width: 72px;
     min-height: 0;
-    padding: 8px;
+    padding: 0;
+    align-self: center;
     background: transparent;
   }
 
+  .profile-lower-details { margin-top: 12px; }
+
   .profile-photo-column .profile-photo,
   .profile-photo-column .profile-photo-default {
-    width: clamp(96px, 30vw, 124px);
-    height: clamp(96px, 30vw, 124px);
+    width: 68px;
+    height: 68px;
+    border-width: 3px;
+  }
+
+  .profile-photo-wrap {
+    gap: 5px;
+  }
+
+  .profile-photo-button {
+    padding: 4px 5px;
+    font-size: 9px;
+    white-space: nowrap;
   }
 
   .profile-details {
-    width: 100%;
+    display: contents;
+  }
+
+  .profile-details .eyebrow {
+    display: none;
   }
 
   .profile-details h1 {
+    grid-area: name;
     max-width: 100%;
     overflow-wrap: anywhere;
-    font-size: clamp(22px, 7vw, 28px);
+    margin: 0 0 2px;
+    text-align: left;
+    font-size: clamp(16px, 4.5vw, 20px);
+    letter-spacing: -.3px;
+  }
+
+  .profile-username {
+    grid-area: username;
+    margin: 0;
+    text-align: left;
   }
 
   .profile-email {
-    overflow-wrap: anywhere;
+    display: none;
   }
 
   .profile-bio {
+    grid-area: bio;
     max-width: 100%;
-    margin: 10px 0;
+    margin: 12px 0 8px;
     padding: 0;
     border: 0;
     overflow-wrap: anywhere;
+    text-align: left;
   }
 
   .profile-stats {
+    grid-area: stats;
     width: 100%;
-    max-width: 560px;
+    max-width: none;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0;
-    margin: 10px auto;
+    gap: 2px;
+    margin: 8px 0 0;
+  }
+
+  .profile-stats button,
+  .profile-stats div {
+    min-height: 38px;
+    padding-inline: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
   }
 
   .profile-stats button,
   .profile-stats div {
     min-width: 0;
-    min-height: 48px;
-    padding-inline: 2px;
   }
 
   .profile-stats strong {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .profile-stats span {
     font-size: clamp(8px, 2.5vw, 10px);
   }
 
-  .profile-role-pills,
-  .profile-actions {
-    justify-content: center;
+  .profile-role-pills {
+    grid-area: role;
+    justify-content: flex-start;
+    margin: 0 0 10px;
+  }
+
+  .profile-actions,
+  .profile-public-actions {
+    grid-area: actions;
+    justify-content: flex-start;
   }
 
   .profile-actions .button {
@@ -515,7 +575,8 @@ video {
 
   .create-post-modal,
   .delete-post-dialog,
-  .profile-modal {
+  .profile-modal,
+  .profile-photo-crop-modal {
     width: 100%;
     max-width: 620px;
     max-height: calc(100vh - 20px);
@@ -525,6 +586,10 @@ video {
     padding: 18px 15px;
     border-radius: 15px;
   }
+
+  .profile-photo-crop-backdrop { padding: 10px; }
+  .profile-photo-crop-modal { max-width: 440px; }
+  .profile-photo-crop-stage { width: min(240px, 100%); }
 
   .create-post-header {
     gap: 10px;
@@ -704,6 +769,8 @@ video {
   width: 100% !important;
   height: 100% !important;
   max-width: none;
+  max-height: none;
+  transform: none;
   object-position: center center;
   object-fit: contain !important;
 }
@@ -726,10 +793,13 @@ video {
 .video-js.vjs-fullscreen .vjs-tech {
   position: absolute !important;
   inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
   max-height: none !important;
+  transform: none !important;
   object-fit: contain !important;
 }
 

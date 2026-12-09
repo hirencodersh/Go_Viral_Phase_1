@@ -35,20 +35,29 @@ export function ProfileCard({
 
   return (
     <section className="profile-card profile-information" aria-labelledby="profile-information-title">
-      <div className="profile-photo-column">
-        <ProfilePhotoUpload profilePhoto={profile.profilePhoto} username={profile.username}
-          busy={photoBusy} onUpload={onUpload} />
-      </div>
-      <div className="profile-details">
-        <span className="eyebrow">Profile</span>
-        <h1 id="profile-information-title">{profile.fullName}</h1>
-        <p className="profile-username">@{profile.username}</p>
-        <p className="profile-email">{profile.email}</p>
+      <div className="profile-mobile-summary">
+        <div className="profile-photo-column">
+          <ProfilePhotoUpload
+            profilePhoto={profile.profilePhoto}
+            username={profile.username}
+            busy={photoBusy}
+            onUpload={onUpload}
+          />
+        </div>
+        <div className="profile-details">
+          <span className="eyebrow">Profile</span>
+          <h1 id="profile-information-title">{profile.fullName}</h1>
+          <p className="profile-username">@{profile.username}</p>
+          <p className="profile-email">{profile.email}</p>
         <p className="profile-bio">{profile.bio || "No bio added yet."}</p>
         <div className="profile-stats profile-stats-inline">
           <div><strong>{postCount}</strong><span>Posts</span></div>
-          <button type="button" onClick={onFollowers}><strong>{followersCount}</strong><span>Followers</span></button>
-          <button type="button" onClick={onFollowing}><strong>{followingCount}</strong><span>Following</span></button>
+          <button type="button" onClick={onFollowers}>
+            <strong>{followersCount}</strong><span>Followers</span>
+          </button>
+          <button type="button" onClick={onFollowing}>
+            <strong>{followingCount}</strong><span>Following</span>
+          </button>
           {isCreator && <div><strong>{heat}</strong><span>Heat</span></div>}
         </div>
         <div className="profile-role-pills" aria-label="Selected account type">
@@ -60,6 +69,7 @@ export function ProfileCard({
             {logoutBusy ? "Logging out…" : "Logout"}
           </button>
         </div>
+      </div>
       </div>
     </section>
   );

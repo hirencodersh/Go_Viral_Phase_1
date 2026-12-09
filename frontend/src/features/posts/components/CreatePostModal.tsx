@@ -321,13 +321,15 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
                 Retry
               </button>
             )}
-            <button
-              className="button button-primary"
-              type="submit"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? "Publishing…" : "Publish post"}
-            </button>
+            {contentPolicyConfirmed && (
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Publishing…" : "Publish post"}
+              </button>
+            )}
           </div>
         </form>
       </section>

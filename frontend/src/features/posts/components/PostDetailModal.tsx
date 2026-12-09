@@ -8,6 +8,8 @@ import { VideoPlayer } from "./VideoPlayer";
 import { PostHeatButton } from "./PostHeatButton";
 import { EditPostModal } from "./EditPostModal";
 
+const CAPTION_PREVIEW_LENGTH = 240;
+
 interface Props {
   post: Post;
   onClose: () => void;
@@ -22,6 +24,8 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
+  const hasLongCaption = post.caption.length > CAPTION_PREVIEW_LENGTH;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -96,16 +100,41 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
         </header>
         <div
           className={`post-detail-media${
-            post.mediaType === "video" ? " post-detail-media-video" : ""
+            post.mediaType === "video"
+              ? " post-card-media post-detail-media-video"
+              : ""
           }`}
         >
           {post.mediaType === "video" ? (
-            <VideoPlayer src={post.mediaUrl} paused={isEditOpen || isDeleteConfirmOpen} />
+            <VideoPlayer
+              src={post.mediaUrl}
+              className="post-card-video"
+              keepControlsVisible
+              paused={isEditOpen || isDeleteConfirmOpen}
+            />
           ) : (
             <img src={post.mediaUrl} alt={post.caption || "Post media"} />
           )}
         </div>
-        {post.caption && <p className="post-detail-caption">{post.caption}</p>}
+        {post.caption && (
+          <>
+            <p className="post-detail-caption">
+              {hasLongCaption && !captionExpanded
+                ? `${post.caption.slice(0, CAPTION_PREVIEW_LENGTH).trimEnd()}…`
+                : post.caption}
+            </p>
+            {hasLongCaption && (
+              <button
+                className="post-caption-toggle"
+                type="button"
+                aria-expanded={captionExpanded}
+                onClick={() => setCaptionExpanded((expanded) => !expanded)}
+              >
+                {captionExpanded ? "Read less" : "Read more"}
+              </button>
+            )}
+          </>
+        )}
         {post.hashtags?.length > 0 && (
           <p className="post-card-hashtags">
             {post.hashtags.map((tag) => `#${tag}`).join(" ")}

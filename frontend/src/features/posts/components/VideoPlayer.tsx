@@ -11,6 +11,7 @@ interface Props {
   className?: string;
   paused?: boolean;
   fluid?: boolean;
+  keepControlsVisible?: boolean;
 }
 
 function getSourceType(src: string, sourceType?: string): string | undefined {
@@ -29,6 +30,7 @@ export function VideoPlayer({
   className,
   paused = false,
   fluid = false,
+  keepControlsVisible = false,
 }: Props) {
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<VideoJsPlayer | null>(null);
@@ -73,12 +75,8 @@ export function VideoPlayer({
         player = createPlayer(videoElement, {
           autoplay: false,
           controls: true,
-          controlBar: {
-            fullscreenToggle: true,
-            playToggle: true,
-            progressControl: true,
-          },
           fluid,
+          ...(keepControlsVisible ? { inactivityTimeout: 0 } : {}),
           muted: false,
           playsinline: true,
           preload: "metadata",
@@ -111,7 +109,7 @@ export function VideoPlayer({
       player?.dispose();
       playerRef.current = null;
     };
-  }, [fluid, resolvedPoster, src, sourceType]);
+  }, [fluid, keepControlsVisible, resolvedPoster, src, sourceType]);
 
   useEffect(() => {
     if (paused) playerRef.current?.pause();
