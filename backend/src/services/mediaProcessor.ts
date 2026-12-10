@@ -31,8 +31,8 @@ const safeProcessingError = (error: unknown) => {
 };
 type MediaPost = HydratedDocument<PostRecord>;
 
-async function download(url: string, destination: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(15 * 60 * 1000) });
+async function download(url: string, destination: string, timeoutMs: number) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok || !response.body) throw new Error("Could not download the original media from Cloudinary");
   const declaredLength = Number(response.headers.get("content-length") || 0);
   if (declaredLength > 500 * 1024 * 1024) throw new Error("Media exceeds the 500 MB limit");
@@ -166,7 +166,8 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
 
 export async function processPostMedia(postId: string) {
   const post = await Post.findById(postId);
-  if (!post || post.status === "deleted") return;
+  if (!post) throw new Error("Post was not found in the media worker database");
+  if (post.status === "deleted") return;
   const originalId = post.originalPublicId;
   let tempDirectory = "";
   let derivativeIds: Array<{ id: string; type: "image" | "video" }> = [];
@@ -179,7 +180,9 @@ export async function processPostMedia(postId: string) {
     const originalFormat = post.originalUrl ? path.extname(new URL(post.originalUrl).pathname).slice(1) : "";
     if (!originalFormat) throw new Error("The original upload format is unavailable");
     const url = privateDownloadUrl(originalId, originalFormat, post.mediaType);
-    await download(url, inputPath);
+    console.info(`Media job ${postId}: downloading original ${post.mediaType}`);
+    await download(url, inputPath, post.mediaType === "video" ? 15 * 60 * 1000 : 60 * 1000);
+    console.info(`Media job ${postId}: original downloaded`);
     post.processingStatus = "PROCESSING";
     await post.save();
     const result = post.mediaType === "image"
@@ -219,6 +222,8 @@ export const startMediaWorker = () => {
     connection,
     concurrency,
   });
+  worker.on("active", (job) => console.info(`Media job ${job.data.postId} started`));
+  worker.on("completed", (job) => console.info(`Media job ${job.data.postId} completed`));
   worker.on("failed", (job, error) => console.error(`Media job ${job?.id || "unknown"} failed:`, error.message));
   return worker;
 };
