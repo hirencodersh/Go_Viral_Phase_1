@@ -2,7 +2,8 @@ import type { RequestHandler } from "express";
 import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
 import { profileService } from "../services/profile.service";
-import { verifyUploadedAsset } from "../services/cloudinary.service";
+import { destroyUploadedAsset, verifyUploadedAsset } from "../services/cloudinary.service";
+import { processProfilePhoto } from "../services/profilePhotoProcessor";
 import { uploadedAssetSchema } from "../validators/media.validation";
 import { followService } from "../services/follow.service";
 import { postService } from "../services/post.service";
@@ -60,21 +61,29 @@ export const uploadProfilePhoto = asyncHandler(async (req, res) => {
   const parsed = uploadedAssetSchema.safeParse(req.body);
   if (!parsed.success) throw parsed.error;
 
-  const profilePhoto = await verifyUploadedAsset(
+  const originalUrl = await verifyUploadedAsset(
     req.auth.userId,
     "profile-photo",
     parsed.data.mediaPublicId,
     parsed.data.mediaUrl
   );
-  const profile = await profileService.updatePhoto(
-    req.auth.userId,
-    profilePhoto
-  );
-  res.status(200).json({
-    success: true,
-    message: "Profile photo uploaded successfully",
-    data: responseProfile(profile, req),
-  });
+  let derivative: Awaited<ReturnType<typeof processProfilePhoto>> | undefined;
+  try {
+    derivative = await processProfilePhoto(req.auth.userId, parsed.data.mediaPublicId, originalUrl);
+    const profile = await profileService.updatePhoto(req.auth.userId, derivative.secureUrl);
+    await destroyUploadedAsset(parsed.data.mediaPublicId, "image", "authenticated");
+    res.status(200).json({
+      success: true,
+      message: "Profile photo uploaded successfully",
+      data: responseProfile(profile, req),
+    });
+  } catch (error) {
+    await Promise.all([
+      destroyUploadedAsset(parsed.data.mediaPublicId, "image", "authenticated"),
+      derivative && destroyUploadedAsset(derivative.publicId, "image"),
+    ].filter(Boolean));
+    throw error;
+  }
 });
 
 export const getPublicProfile = asyncHandler(async (req, res) => {
@@ -105,6 +114,8 @@ export const getUserPosts = asyncHandler(async (req, res) => {
     data: posts.map((post) => ({
       ...post,
       mediaUrl: profilePhotoUrl(post.mediaUrl, req),
+      profileGridUrl: post.profileGridUrl ? profilePhotoUrl(post.profileGridUrl, req) : undefined,
+      posterUrl: post.posterUrl ? profilePhotoUrl(post.posterUrl, req) : undefined,
       author: {
         ...post.author,
         profilePhoto: post.author.profilePhoto

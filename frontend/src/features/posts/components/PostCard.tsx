@@ -102,6 +102,8 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
         {post.mediaType === "video" ? (
           <VideoPlayer
             src={post.mediaUrl}
+            poster={post.posterUrl}
+            aspectRatio={post.aspectRatio}
             className="post-card-video"
             fluid={false}
             paused={detailOpen}
@@ -113,7 +115,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             onClick={() => setDetailOpen(true)}
             aria-label="Open image in expanded view"
           >
-            <img src={post.mediaUrl} alt={post.caption || "Post media"} loading="lazy" />
+            <img src={post.mediaUrl} alt={post.caption || "Post media"} loading="lazy" style={{ aspectRatio: post.aspectRatio || undefined }} />
           </button>
         )}
       </div>

@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import EmojiPicker from "emoji-picker-react";
 import { Smile, X } from "lucide-react";
+import Cropper, { type Area } from "react-easy-crop";
 import {
   POST_CAPTION_MAX_LENGTH,
   postsApi,
   type Post,
+  type CropInstruction,
+  PostProcessingError,
+  PostProcessingTimeoutError,
 } from "../posts.api";
 import { getPostMediaError, POST_MEDIA_ACCEPT } from "../postMedia";
 import { getApiErrorMessage } from "../../auth/auth.api";
@@ -19,12 +23,19 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [media, setMedia] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [caption, setCaption] = useState("");
-  const [contentPolicyConfirmed, setContentPolicyConfirmed] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [cropAspect, setCropAspect] = useState(4 / 5);
+  const [cropPosition, setCropPosition] = useState({ x: 0, y: 0 });
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropArea, setCropArea] = useState<Area | null>(null);
+  const [sourceDimensions, setSourceDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [failedPostId, setFailedPostId] = useState<string | null>(null);
+  const [pendingPostId, setPendingPostId] = useState<string | null>(null);
+  const [pendingProcessingStatus, setPendingProcessingStatus] = useState<string | null>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const captionInputRef = useRef<HTMLTextAreaElement>(null);
   const detectedHashtags = Array.from(
@@ -36,6 +47,17 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     }
     return tags;
   }, []);
+  const cropPreviewPosition = sourceDimensions && cropArea
+    ? `${Math.max(0, Math.min(100, (cropArea.x / Math.max(1, sourceDimensions.width - cropArea.width)) * 100))}% ${Math.max(0, Math.min(100, (cropArea.y / Math.max(1, sourceDimensions.height - cropArea.height)) * 100))}%`
+    : "50% 50%";
+
+  const discardFailedPost = useCallback(() => {
+    if (failedPostId) void postsApi.deletePost(failedPostId).catch(() => undefined);
+  }, [failedPostId]);
+  const closeModal = useCallback(() => {
+    discardFailedPost();
+    onClose();
+  }, [discardFailedPost, onClose]);
 
   useEffect(() => {
     if (!previewUrl) return;
@@ -44,16 +66,17 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isSubmitting) onClose();
+      if (event.key === "Escape" && !isSubmitting) closeModal();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isSubmitting, onClose]);
+  }, [isSubmitting, closeModal]);
 
   const handleMediaChange = (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0] ?? null;
     setMediaError(null);
     if (!selected) {
+      discardFailedPost();
       setMedia(null);
       setPreviewUrl("");
       return;
@@ -66,8 +89,17 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       event.target.value = "";
       return;
     }
+    discardFailedPost();
     setMedia(selected);
     setPreviewUrl(URL.createObjectURL(selected));
+    setCropAspect(4 / 5);
+    setCropPosition({ x: 0, y: 0 });
+    setCropZoom(1);
+    setCropArea(null);
+    setSourceDimensions(null);
+    setFailedPostId(null);
+    setPendingPostId(null);
+    setPendingProcessingStatus(null);
   };
 
   const handleCaptionChange = (value: string) => {
@@ -119,11 +151,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setCaptionError(nextCaptionError);
 
     if (!media || nextCaptionError) return;
-    if (!contentPolicyConfirmed) {
-      setError("Content policy confirmation is required.");
-      return;
-    }
-
     setIsSubmitting(true);
     setUploadProgress(0);
     try {
@@ -132,13 +159,77 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           media,
           caption: caption.trim(),
           copyrightConfirmed: true,
-          contentPolicyConfirmed: true,
+          crop: media.type.startsWith("image/") && cropArea ? {
+            x: cropArea.x,
+            y: cropArea.y,
+            width: cropArea.width,
+            height: cropArea.height,
+            aspectRatio: cropAspect,
+          } satisfies CropInstruction : undefined,
         },
         setUploadProgress
       );
       onCreated(post);
       onClose();
     } catch (caught) {
+      if (caught instanceof PostProcessingError) {
+        setFailedPostId(caught.postId);
+        setPendingPostId(null);
+        setPendingProcessingStatus(null);
+      }
+      if (caught instanceof PostProcessingTimeoutError) {
+        setPendingPostId(caught.postId);
+        setPendingProcessingStatus(caught.processingStatus);
+        setFailedPostId(null);
+      }
+      setError(getApiErrorMessage(caught));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const retryProcessing = async (postId = failedPostId) => {
+    if (!postId || isSubmitting) return;
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      const post = await postsApi.retryProcessing(postId);
+      onCreated(post);
+      onClose();
+    } catch (caught) {
+      if (caught instanceof PostProcessingError) {
+        setFailedPostId(caught.postId);
+        setPendingPostId(null);
+        setPendingProcessingStatus(null);
+      }
+      if (caught instanceof PostProcessingTimeoutError) {
+        setPendingPostId(caught.postId);
+        setPendingProcessingStatus(caught.processingStatus);
+        setFailedPostId(null);
+      }
+      setError(getApiErrorMessage(caught));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const checkProcessing = async () => {
+    if (!pendingPostId || isSubmitting) return;
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      const post = await postsApi.checkProcessing(pendingPostId);
+      onCreated(post);
+      onClose();
+    } catch (caught) {
+      if (caught instanceof PostProcessingError) {
+        setFailedPostId(caught.postId);
+        setPendingPostId(null);
+        setPendingProcessingStatus(null);
+      } else if (caught instanceof PostProcessingTimeoutError) {
+        setPendingPostId(caught.postId);
+        setPendingProcessingStatus(caught.processingStatus);
+      }
       setError(getApiErrorMessage(caught));
     } finally {
       setIsSubmitting(false);
@@ -150,7 +241,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       className="create-post-backdrop"
       role="presentation"
       onMouseDown={() => {
-        if (!isSubmitting) onClose();
+        if (!isSubmitting) closeModal();
       }}
     >
       <section
@@ -169,7 +260,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             className="icon-button"
             type="button"
             aria-label="Close create post"
-            onClick={onClose}
+            onClick={closeModal}
             disabled={isSubmitting}
           >
             <X aria-hidden="true" />
@@ -200,13 +291,29 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           </label>
 
           {previewUrl && media && (
-            <div className="create-post-preview">
-              {media.type.startsWith("video/") ? (
+            media.type.startsWith("video/") ? (
+              <div className="create-post-preview">
                 <VideoPlayer src={previewUrl} sourceType={media.type} />
-              ) : (
-                <img src={previewUrl} alt="Selected post preview" />
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="post-crop-editor">
+                <div className="post-crop-ratios" role="group" aria-label="Photo crop ratio">
+                  {([{ label: "1:1", ratio: 1 }, { label: "4:5", ratio: 4 / 5 }, { label: "1.91:1", ratio: 1.91 }]).map((option) => (
+                    <button key={option.label} className={cropAspect === option.ratio ? "selected" : ""} type="button" onClick={() => { setCropAspect(option.ratio); setCropPosition({ x: 0, y: 0 }); setCropArea(null); }}>
+                      {option.label}{option.ratio === 4 / 5 ? " · Default" : ""}
+                    </button>
+                  ))}
+                </div>
+                <div className="post-crop-stage" style={{ aspectRatio: `${cropAspect}` }}>
+                  <Cropper image={previewUrl} crop={cropPosition} zoom={cropZoom} aspect={cropAspect} onCropChange={setCropPosition} onZoomChange={setCropZoom} onCropComplete={(_, area) => setCropArea(area)} onMediaLoaded={(size) => setSourceDimensions({ width: size.naturalWidth, height: size.naturalHeight })} restrictPosition />
+                </div>
+                <label className="post-crop-zoom">Zoom <input type="range" min={1} max={3} step={0.01} value={cropZoom} onChange={(event) => setCropZoom(Number(event.target.value))} /></label>
+                <div className="post-crop-previews">
+                  <div><span>Feed</span><div style={{ aspectRatio: `${cropAspect}` }}><img src={previewUrl} alt="Feed crop preview" style={{ objectPosition: cropPreviewPosition }} /></div></div>
+                  <div><span>Profile grid</span><div><img src={previewUrl} alt="Profile grid crop preview" style={{ objectPosition: cropPreviewPosition }} /></div></div>
+                </div>
+              </div>
+            )
           )}
 
           <div className="field-group">
@@ -273,17 +380,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             </div>
           )}
 
-          <label className="copyright-confirmation">
-            <input
-              type="checkbox"
-              checked={contentPolicyConfirmed}
-              onChange={(event) => setContentPolicyConfirmed(event.target.checked)}
-              disabled={isSubmitting}
-              required
-            />
-            <span>I confirm that I will not upload sexually explicit content or nudity.</span>
-          </label>
-
           {error && (
             <div className="form-alert" role="alert">
               {error}
@@ -307,7 +403,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             <button
               className="button button-secondary"
               type="button"
-              onClick={onClose}
+              onClick={closeModal}
               disabled={isSubmitting}
             >
               Cancel
@@ -315,21 +411,28 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             {error && (
               <button
                 className="button button-secondary"
-                type="submit"
-                disabled={isSubmitting || !media}
+                type={failedPostId || pendingPostId ? "button" : "submit"}
+                disabled={isSubmitting || (!media && !failedPostId && !pendingPostId)}
+                onClick={() => {
+                  if (failedPostId) void retryProcessing();
+                  else if (pendingPostId && pendingProcessingStatus === "UPLOADING") void retryProcessing(pendingPostId);
+                  else if (pendingPostId) void checkProcessing();
+                }}
               >
-                Retry
+                {failedPostId || (pendingPostId && pendingProcessingStatus === "UPLOADING")
+                  ? "Retry processing"
+                  : pendingPostId
+                    ? "Check processing"
+                    : "Retry upload"}
               </button>
             )}
-            {contentPolicyConfirmed && (
-              <button
-                className="button button-primary"
-                type="submit"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? "Publishing…" : "Publish post"}
-              </button>
-            )}
+            <button
+              className="button button-primary"
+              type="submit"
+              disabled={isSubmitting || !media || Boolean(failedPostId || pendingPostId) || (media.type.startsWith("image/") && !cropArea)}
+            >
+              {isSubmitting ? (uploadProgress >= 100 ? (media?.type.startsWith("video/") ? "Processing your video…" : "Processing your photo…") : "Uploading…") : "Publish post"}
+            </button>
           </div>
         </form>
       </section>

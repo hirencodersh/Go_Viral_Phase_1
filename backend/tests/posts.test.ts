@@ -38,6 +38,16 @@ jest.mock("../src/models/Profile", () => ({
   },
 }));
 
+jest.mock("../src/services/mediaQueue", () => ({
+  enqueueMediaProcessing: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock("../src/models/Post", () => ({
+  Post: {
+    findById: jest.fn().mockReturnValue({ select: jest.fn().mockResolvedValue(null) }),
+  },
+}));
+
 const service = jest.mocked(postService);
 const searchUsersMock = jest.mocked(profileService.searchUsers);
 const findProfileMock = Profile.findOne as jest.Mock;
@@ -52,7 +62,7 @@ const mediaUrl =
 const mediaPublicId = "8f931828-1a03-4bc8-92d2-bf814bc67324";
 
 const makePost = (
-  input: Parameters<typeof postService.createPost>[0]
+  input: { authorId: string; mediaUrl: string; mediaType: "image" | "video"; title?: string; caption: string }
 ) => ({
   id: "607f1f77bcf86cd799439012",
   title: input.title || "",
@@ -250,20 +260,15 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "image",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
 
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(202);
     expect(response.body).toMatchObject({
       success: true,
-      message: "Post published successfully",
-      data: {
-        title: "A sunny day",
-        caption: "A walk in the park",
-        mediaType: "image",
-        author: { username: "taylor.sample" },
-      },
+      message: "Media uploaded; processing has started",
+      data: { id: "607f1f77bcf86cd799439012", processingStatus: "VALIDATING", status: "processing" },
     });
-    expect(response.body.data.mediaUrl).toBe(mediaUrl);
     expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
       authorId,
       "post-image",
@@ -308,6 +313,7 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "image",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
 
     expect(response.status).toBe(400);
@@ -326,9 +332,10 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "image",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
 
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(202);
     expect(service.createPost).toHaveBeenCalled();
   });
 
@@ -345,9 +352,10 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "image",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
 
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(202);
     expect(service.createPost).toHaveBeenCalledWith(
       expect.objectContaining({ title, caption })
     );
@@ -435,6 +443,7 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "image",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
 
     expect(response.status).toBe(403);
@@ -464,13 +473,14 @@ describe("Posts API", () => {
         mediaType: "video",
         caption: "A quick video from the park",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
     const feed = await request(app)
       .get("/api/posts")
       .set("Cookie", authorizationCookie());
 
-    expect(upload.status).toBe(201);
-    expect(upload.body.data.mediaType).toBe("video");
+    expect(upload.status).toBe(202);
+    expect(upload.body.data.status).toBe("processing");
     expect(feed.status).toBe(200);
     expect(feed.body.data).toHaveLength(1);
     expect(feed.body.data[0]).toMatchObject({
@@ -499,10 +509,11 @@ describe("Posts API", () => {
         mediaPublicId,
         mediaType: "image",
         copyrightConfirmed: true,
+        contentPolicyConfirmed: true,
       });
 
     expect(unsupported.status).toBe(400);
-    expect(missingTitle.status).toBe(201);
+    expect(missingTitle.status).toBe(202);
     expect(service.createPost).toHaveBeenCalled();
   });
 });

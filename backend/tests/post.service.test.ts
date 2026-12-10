@@ -6,8 +6,10 @@ import { extractHashtags, postService } from "../src/services/post.service";
 jest.mock("../src/models/Post", () => ({
   Post: {
     find: jest.fn(),
+    findById: jest.fn(),
     findOne: jest.fn(),
     findOneAndUpdate: jest.fn(),
+    updateOne: jest.fn(),
   },
 }));
 
@@ -24,6 +26,8 @@ jest.mock("../src/models/PostLike", () => ({
 const findPosts = jest.mocked(Post.find);
 const findPost = jest.mocked(Post.findOne);
 const findOneAndUpdate = jest.mocked(Post.findOneAndUpdate);
+const findById = jest.mocked(Post.findById);
+const updatePost = jest.mocked(Post.updateOne);
 const aggregateLikes = jest.mocked(PostLike.aggregate);
 const findLikes = jest.mocked(PostLike.find);
 const authorId = "507f1f77bcf86cd799439011";
@@ -70,6 +74,8 @@ describe("postService.getExploreFeed", () => {
     findPosts.mockReset();
     findPost.mockReset();
     findOneAndUpdate.mockReset();
+    findById.mockReset();
+    updatePost.mockReset();
     aggregateLikes.mockReset().mockResolvedValue([]);
     findLikes.mockReset().mockReturnValue({
       select: jest.fn().mockResolvedValue([]),
@@ -223,10 +229,20 @@ describe("postService.getExploreFeed", () => {
 
   it("deletes only a post owned by the requesting author", async () => {
     const postId = "607f1f77bcf86cd799439012";
-    findOneAndUpdate.mockResolvedValue({} as never);
+    findById.mockReturnValue({
+      select: jest.fn().mockResolvedValue({
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+        status: "active",
+      }),
+    } as never);
+    updatePost.mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 } as never);
 
     await expect(postService.deletePost(postId, authorId)).resolves.toBeUndefined();
-    expect(findOneAndUpdate).toHaveBeenCalled();
+    expect(updatePost).toHaveBeenCalledWith(
+      { _id: new Types.ObjectId(postId), author: new Types.ObjectId(authorId), status: { $in: ["active", "processing"] } },
+      { $set: { status: "deleted" } }
+    );
   });
 
   it("rejects malformed post IDs before querying MongoDB", async () => {
@@ -237,7 +253,7 @@ describe("postService.getExploreFeed", () => {
   });
 
   it("returns not found when a post is not owned by the requester", async () => {
-    findOneAndUpdate.mockResolvedValue(null);
+    findById.mockReturnValue({ select: jest.fn().mockResolvedValue(null) } as never);
 
     await expect(
       postService.deletePost("607f1f77bcf86cd799439012", authorId)

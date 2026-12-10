@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { Types } from "mongoose";
+import { Post } from "../models/Post";
 import { AppError } from "../utils/AppError";
 import { asyncHandler } from "../utils/asyncHandler";
 import { postService } from "../services/post.service";
@@ -8,8 +8,11 @@ import {
   destroyUploadedAsset,
   verifyUploadedAsset,
 } from "../services/cloudinary.service";
-import { CONTENT_POLICY_TEXT, CONTENT_POLICY_VERSION } from "../services/contentPolicy";
 import { getClientIp } from "../utils/clientIp";
+import {
+  enqueueMediaProcessing,
+  MEDIA_QUEUE_UNAVAILABLE_MESSAGE,
+} from "../services/mediaQueue";
 import {
   createPostSchema,
   explorePostsQuerySchema,
@@ -35,6 +38,8 @@ const postForResponse = (
 ) => ({
   ...post,
   mediaUrl: publicMediaUrl(post.mediaUrl, req),
+  profileGridUrl: post.profileGridUrl ? publicMediaUrl(post.profileGridUrl, req) : undefined,
+  posterUrl: post.posterUrl ? publicMediaUrl(post.posterUrl, req) : undefined,
   author: {
     ...post.author,
     profilePhoto: post.author.profilePhoto
@@ -91,18 +96,24 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
   const parsed = createPostSchema.safeParse(req.body);
   if (!parsed.success) throw parsed.error;
 
+  if (parsed.data.mediaType === "video" && parsed.data.crop) {
+    throw new AppError(400, "Video uploads do not support cropping");
+  }
   const mediaUrl = await verifyUploadedAsset(
     req.auth.userId,
     cloudinaryPurpose[parsed.data.mediaType],
     parsed.data.mediaPublicId,
     parsed.data.mediaUrl
   );
+  const clientIp = getClientIp(req);
+  let post: Awaited<ReturnType<typeof postService.createPost>>;
   try {
-    const clientIp = getClientIp(req);
-    const post = await postService.createPost({
+    post = await postService.createPost({
       authorId: req.auth.userId,
       mediaUrl,
       mediaType: parsed.data.mediaType,
+      originalPublicId: parsed.data.mediaPublicId,
+      crop: parsed.data.crop,
       title: parsed.data.title,
       caption: parsed.data.caption,
       rightsAttestation: {
@@ -111,28 +122,67 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
         ip: clientIp,
         textVersion: COPYRIGHT_TEXT,
       },
-      contentPolicyAttestation: {
-        userId: new Types.ObjectId(req.auth.userId),
-        consentStatus: true,
-        timestamp: new Date(),
-        ip: clientIp,
-        text: CONTENT_POLICY_TEXT,
-        textVersion: CONTENT_POLICY_VERSION,
-      },
     });
 
-    res.status(201).json({
-      success: true,
-      message: "Post published successfully",
-      data: postForResponse(post, req),
-    });
   } catch (error) {
     await destroyUploadedAsset(
       parsed.data.mediaPublicId,
-      parsed.data.mediaType
+      parsed.data.mediaType,
+      "authenticated"
     );
     throw error;
   }
+  let processingStatus = "VALIDATING";
+  try {
+    await enqueueMediaProcessing(post.id);
+  } catch (error) {
+    processingStatus = "FAILED";
+    await Post.updateOne({ _id: post.id, author: req.auth.userId, status: "processing" }, {
+      $set: { processingStatus, processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE },
+    });
+    console.error("Could not enqueue post media:", error instanceof Error ? error.message : "Unknown queue error");
+  }
+  res.status(202).json({
+    success: true,
+    message: processingStatus === "FAILED" ? "Media uploaded but processing could not start" : "Media uploaded; processing has started",
+    data: { id: post.id, processingStatus, status: "processing" },
+  });
+});
+
+export const getPostProcessingStatus = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  res.set("Cache-Control", "no-store");
+  const post = await Post.findOne({ _id: req.params.postId, author: req.auth.userId }).select("processingStatus processingError status");
+  if (!post) throw new AppError(404, "Post not found");
+  res.status(200).json({ success: true, message: "Processing status fetched", data: {
+    processingStatus: post.processingStatus || "READY",
+    processingError: post.processingError || null,
+    status: post.status,
+  } });
+});
+
+export const retryPostProcessing = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const post = await Post.findOne({
+    _id: req.params.postId,
+    author: req.auth.userId,
+    status: "processing",
+    processingStatus: { $in: ["FAILED", "UPLOADING"] },
+  });
+  if (!post) throw new AppError(404, "Failed post upload not found");
+  post.processingStatus = "VALIDATING";
+  post.processingError = undefined;
+  await post.save();
+  try {
+    await enqueueMediaProcessing(post.id);
+  } catch (error) {
+    post.processingStatus = "FAILED";
+    post.processingError = MEDIA_QUEUE_UNAVAILABLE_MESSAGE;
+    await post.save();
+    console.error("Could not enqueue post media retry:", error instanceof Error ? error.message : "Unknown queue error");
+    throw new AppError(503, post.processingError);
+  }
+  res.status(202).json({ success: true, message: "Media processing restarted", data: { id: post.id, processingStatus: post.processingStatus } });
 });
 
 export const likePost: RequestHandler = asyncHandler(async (req, res) => {
@@ -189,7 +239,16 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
 export const deletePost: RequestHandler = asyncHandler(async (req, res) => {
   if (!req.auth) throw new AppError(401, "Authentication required");
 
+  const media = await Post.findById(req.params.postId).select("author status originalPublicId processedPublicId profileGridPublicId posterPublicId mediaType");
   await postService.deletePost(req.params.postId, req.auth.userId);
+  if (media && media.author.toString() === req.auth.userId) {
+    await Promise.all([
+      media.originalPublicId && destroyUploadedAsset(media.originalPublicId, media.mediaType, "authenticated"),
+      media.processedPublicId && destroyUploadedAsset(media.processedPublicId, media.mediaType),
+      media.profileGridPublicId && destroyUploadedAsset(media.profileGridPublicId, "image"),
+      media.posterPublicId && destroyUploadedAsset(media.posterPublicId, "image"),
+    ].filter(Boolean));
+  }
   res.status(200).json({
     success: true,
     message: "Post deleted successfully",

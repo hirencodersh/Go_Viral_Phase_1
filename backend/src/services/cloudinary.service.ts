@@ -12,7 +12,7 @@ const uploadRules: Record<
   UploadPurpose,
   {
     folder: (userId: string) => string;
-    resourceType: CloudinaryResourceType;
+      resourceType: CloudinaryResourceType;
     formats: string[];
     maxBytes: number;
   }
@@ -36,6 +36,8 @@ const uploadRules: Record<
     maxBytes: 5 * 1024 * 1024,
   },
 };
+
+const isPrivatePurpose = (_purpose: UploadPurpose) => true;
 
 const getCloudinaryConfig = () => {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
@@ -79,6 +81,7 @@ export const createUploadSignature = (
     allowed_formats: rules.formats.join(","),
     asset_folder: folder,
     overwrite: false,
+    ...(isPrivatePurpose(purpose) ? { type: "authenticated" } : {}),
     public_id: publicId,
     timestamp,
   };
@@ -93,6 +96,7 @@ export const createUploadSignature = (
     allowedFormats: rules.formats,
     maxBytes: rules.maxBytes,
     resourceType: rules.resourceType,
+    deliveryType: isPrivatePurpose(purpose) ? "authenticated" : "upload",
   };
 };
 
@@ -118,7 +122,7 @@ export const verifyUploadedAsset = async (
   try {
     resource = await cloudinary.api.resource(publicId, {
       resource_type: rules.resourceType,
-      type: "upload",
+      type: isPrivatePurpose(purpose) ? "authenticated" : "upload",
     });
   } catch (error) {
     const statusCode =
@@ -148,28 +152,82 @@ export const verifyUploadedAsset = async (
     throw new AppError(400, "Uploaded media could not be verified");
   }
 
+  if (purpose === "profile-photo" && ((resource.width || 0) < 320 || (resource.height || 0) < 320)) {
+    await destroyUploadedAsset(publicId, rules.resourceType, "authenticated");
+    throw new AppError(400, "Profile photo must be at least 320px wide and tall");
+  }
+
   if (
-    resource.secure_url !== secureUrl ||
+    (isPrivatePurpose(purpose) ? false : resource.secure_url !== secureUrl) ||
     !rules.formats.includes(resource.format) ||
     typeof resource.bytes !== "number" ||
     resource.bytes > rules.maxBytes
   ) {
-    await destroyUploadedAsset(publicId, rules.resourceType);
+    await destroyUploadedAsset(publicId, rules.resourceType, isPrivatePurpose(purpose) ? "authenticated" : "upload");
     throw new AppError(400, "Uploaded media could not be verified");
   }
 
   return resource.secure_url;
 };
 
+export const privateDownloadUrl = (publicId: string, format: string, resourceType: CloudinaryResourceType) => {
+  getCloudinaryConfig();
+  return cloudinary.utils.private_download_url(publicId, format, {
+    resource_type: resourceType,
+    type: "authenticated",
+    expires_at: Math.floor(Date.now() / 1000) + 15 * 60,
+  });
+};
+
+export const uploadProcessedAsset = async (
+  buffer: Buffer,
+  publicId: string,
+  resourceType: CloudinaryResourceType,
+  format: string
+): Promise<{ secureUrl: string; publicId: string }> => {
+  getCloudinaryConfig();
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { public_id: publicId, resource_type: resourceType, format, overwrite: true, invalidate: true },
+      (error, result) => {
+        if (error || !result?.secure_url || !result.public_id) {
+          reject(error || new Error("Cloudinary did not return the processed asset"));
+          return;
+        }
+        resolve({ secureUrl: result.secure_url, publicId: result.public_id });
+      }
+    );
+    stream.end(buffer);
+  });
+};
+
+export const uploadProcessedFile = async (
+  filePath: string,
+  publicId: string,
+  resourceType: CloudinaryResourceType,
+  format: string
+): Promise<{ secureUrl: string; publicId: string }> => {
+  getCloudinaryConfig();
+  const result = await cloudinary.uploader.upload(filePath, {
+    public_id: publicId,
+    resource_type: resourceType,
+    format,
+    overwrite: true,
+    invalidate: true,
+  });
+  return { secureUrl: result.secure_url, publicId: result.public_id };
+};
+
 export const destroyUploadedAsset = async (
   publicId: string,
-  resourceType: CloudinaryResourceType
+  resourceType: CloudinaryResourceType,
+  deliveryType: "upload" | "authenticated" = "upload"
 ): Promise<void> => {
   getCloudinaryConfig();
   try {
     await cloudinary.uploader.destroy(publicId, {
       resource_type: resourceType,
-      type: "upload",
+      type: deliveryType,
       invalidate: true,
     });
   } catch (error) {

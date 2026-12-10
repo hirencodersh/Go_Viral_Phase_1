@@ -4,7 +4,6 @@ import { Pencil, Trash2, X } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { postsApi, type Post } from "../posts.api";
-import { VideoPlayer } from "./VideoPlayer";
 import { PostHeatButton } from "./PostHeatButton";
 import { EditPostModal } from "./EditPostModal";
 
@@ -106,11 +105,15 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
           }`}
         >
           {post.mediaType === "video" ? (
-            <VideoPlayer
+            <video
+              className="post-detail-native-video"
               src={post.mediaUrl}
-              className="post-card-video"
-              keepControlsVisible
-              paused={isEditOpen || isDeleteConfirmOpen}
+              controls
+              playsInline
+              preload="metadata"
+              poster={post.posterUrl}
+              style={{ aspectRatio: post.aspectRatio || undefined }}
+              aria-label="Post video with audio"
             />
           ) : (
             <img src={post.mediaUrl} alt={post.caption || "Post media"} />

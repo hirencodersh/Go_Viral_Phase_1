@@ -23,6 +23,15 @@ export interface Post {
   isLiked: boolean;
   mediaUrl: string;
   mediaType: "image" | "video";
+  profileGridUrl?: string;
+  posterUrl?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  durationSeconds?: number;
+  processingStatus?: "UPLOADING" | "VALIDATING" | "PROCESSING" | "READY" | "FAILED";
+  processingError?: string | null;
+  status?: "processing" | "active";
   createdAt: string;
   author: PostAuthor;
 }
@@ -36,6 +45,66 @@ interface ApiEnvelope<T> {
   success: boolean;
   message: string;
   data: T;
+}
+
+export interface CropInstruction {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  aspectRatio: number;
+}
+
+export class PostProcessingError extends Error {
+  readonly postId: string;
+  constructor(postId: string, message: string) {
+    super(message);
+    this.name = "PostProcessingError";
+    this.postId = postId;
+  }
+}
+
+export class PostProcessingTimeoutError extends Error {
+  readonly postId: string;
+  readonly processingStatus: string;
+  constructor(postId: string, processingStatus: string) {
+    super("This post is still processing. Check again in a moment.");
+    this.name = "PostProcessingTimeoutError";
+    this.postId = postId;
+    this.processingStatus = processingStatus;
+  }
+}
+
+const PROCESSING_WAIT_TIMEOUT_MS = 5 * 60 * 1000;
+const QUEUE_START_TIMEOUT_MS = 45 * 1000;
+
+async function waitForPost(postId: string): Promise<Post> {
+  const deadline = Date.now() + PROCESSING_WAIT_TIMEOUT_MS;
+  const initialTime = Date.now();
+  let delayMs = 3000;
+  let lastProcessingStatus = "UPLOADING";
+
+  while (Date.now() < deadline) {
+    const status = await apiClient.get<ApiEnvelope<{ processingStatus: string; processingError: string | null }>>(
+      `/posts/${encodeURIComponent(postId)}/processing`,
+      { timeout: 15_000, headers: { "Cache-Control": "no-store" } }
+    );
+    if (status.data.data.processingStatus === "READY") {
+      const post = await apiClient.get<ApiEnvelope<Post>>(`/posts/${encodeURIComponent(postId)}`);
+      return post.data.data;
+    }
+    if (status.data.data.processingStatus === "FAILED") {
+      throw new PostProcessingError(postId, status.data.data.processingError || "Media processing failed. Retry when ready.");
+    }
+    lastProcessingStatus = status.data.data.processingStatus;
+    if (lastProcessingStatus === "UPLOADING" && Date.now() - initialTime >= QUEUE_START_TIMEOUT_MS) {
+      throw new PostProcessingTimeoutError(postId, lastProcessingStatus);
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, Math.min(delayMs, deadline - Date.now())));
+    delayMs = Math.min(15_000, delayMs * 2);
+  }
+
+  throw new PostProcessingTimeoutError(postId, lastProcessingStatus);
 }
 
 export const postsApi = {
@@ -66,7 +135,7 @@ export const postsApi = {
       title?: string;
       caption: string;
       copyrightConfirmed: true;
-      contentPolicyConfirmed: true;
+      crop?: CropInstruction;
     },
     onProgress?: (progress: number) => void
   ): Promise<Post> {
@@ -85,10 +154,19 @@ export const postsApi = {
         title: input.title,
         caption: input.caption,
         copyrightConfirmed: input.copyrightConfirmed,
-        contentPolicyConfirmed: input.contentPolicyConfirmed,
+        crop: input.crop,
       }
     );
-    return response.data.data;
+    return waitForPost(response.data.data.id);
+  },
+
+  async retryProcessing(postId: string): Promise<Post> {
+    await apiClient.post(`/posts/${encodeURIComponent(postId)}/retry`);
+    return waitForPost(postId);
+  },
+
+  async checkProcessing(postId: string): Promise<Post> {
+    return waitForPost(postId);
   },
 
   async updatePost(

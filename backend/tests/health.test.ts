@@ -66,8 +66,8 @@ describe("Health API", () => {
       "mediaUrl",
       "mediaPublicId",
       "mediaType",
-      "title",
-      "caption",
+      "copyrightConfirmed",
+      "contentPolicyConfirmed",
     ]);
     expect(
       response.body.paths["/api/posts"].post.requestBody.content[
@@ -75,7 +75,7 @@ describe("Health API", () => {
       ].schema.properties
     ).toMatchObject({
       title: { maxLength: 100 },
-      caption: { minLength: 1, maxLength: 500 },
+      caption: { maxLength: 2200 },
     });
     expect(response.body.components.schemas.Post.properties.mediaType.enum).toEqual(
       ["image", "video"]

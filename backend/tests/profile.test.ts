@@ -4,8 +4,10 @@ import app from "../src/app";
 import { profileService } from "../src/services/profile.service";
 import {
   createUploadSignature,
+  destroyUploadedAsset,
   verifyUploadedAsset,
 } from "../src/services/cloudinary.service";
+import { processProfilePhoto } from "../src/services/profilePhotoProcessor";
 import { Profile } from "../src/models/Profile";
 
 jest.mock("../src/services/profile.service", () => ({
@@ -20,6 +22,14 @@ jest.mock("../src/services/profile.service", () => ({
 jest.mock("../src/services/cloudinary.service", () => ({
   createUploadSignature: jest.fn(),
   verifyUploadedAsset: jest.fn(),
+  destroyUploadedAsset: jest.fn(),
+}));
+
+jest.mock("../src/services/profilePhotoProcessor", () => ({
+  processProfilePhoto: jest.fn().mockResolvedValue({
+    secureUrl: "https://res.cloudinary.com/test-cloud/image/upload/profile/processed.webp",
+    publicId: "processed-profile-photo",
+  }),
 }));
 
 jest.mock("../src/models/Profile", () => ({
@@ -33,6 +43,7 @@ const findProfileMock = Profile.findOne as jest.Mock;
 const cloudinaryService = jest.mocked({
   createUploadSignature,
   verifyUploadedAsset,
+  destroyUploadedAsset,
 });
 const secret = "test-secret-with-more-than-thirty-two-characters";
 const mediaUrl =
@@ -152,6 +163,7 @@ describe("User profile and role API", () => {
       allowedFormats: ["jpg", "png", "webp"],
       maxBytes: 50 * 1024 * 1024,
       resourceType: "image",
+      deliveryType: "authenticated",
     });
 
     const response = await request(app)
@@ -190,7 +202,8 @@ describe("User profile and role API", () => {
   });
 
   it("validates Cloudinary profile photos before saving their URL", async () => {
-    const updated = { ...profile, profilePhoto: mediaUrl };
+    const processedUrl = "https://res.cloudinary.com/test-cloud/image/upload/profile/processed.webp";
+    const updated = { ...profile, profilePhoto: processedUrl };
     service.updatePhoto.mockResolvedValue(updated);
 
     const response = await request(app)
@@ -199,14 +212,15 @@ describe("User profile and role API", () => {
       .send({ mediaUrl, mediaPublicId });
 
     expect(response.status).toBe(200);
-    expect(response.body.data.profilePhoto).toBe(mediaUrl);
+    expect(response.body.data.profilePhoto).toBe(processedUrl);
     expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
       profile._id,
       "profile-photo",
       mediaPublicId,
       mediaUrl
     );
-    expect(service.updatePhoto).toHaveBeenCalledWith(profile._id, mediaUrl);
+    expect(processProfilePhoto).toHaveBeenCalledWith(profile._id, mediaPublicId, mediaUrl);
+    expect(service.updatePhoto).toHaveBeenCalledWith(profile._id, processedUrl);
   });
 
   it("rejects empty roles", async () => {

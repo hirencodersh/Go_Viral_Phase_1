@@ -1,6 +1,7 @@
 import mongoose, { Schema, Types } from "mongoose";
 
 export type PostMediaType = "image" | "video";
+export type MediaProcessingStatus = "UPLOADING" | "VALIDATING" | "PROCESSING" | "READY" | "FAILED";
 
 export interface RightsAttestation {
   userId: Types.ObjectId;
@@ -9,26 +10,32 @@ export interface RightsAttestation {
   textVersion: string;
 }
 
-export interface ContentPolicyAttestation {
-  userId: Types.ObjectId;
-  consentStatus: boolean;
-  timestamp: Date;
-  ip: string;
-  text: string;
-  textVersion: string;
-}
-
 export interface PostRecord {
   author: Types.ObjectId;
   mediaUrl: string;
   mediaType: PostMediaType;
+  originalUrl?: string;
+  originalPublicId?: string;
+  processedPublicId?: string;
+  profileGridPublicId?: string;
+  posterPublicId?: string;
+  processedUrl?: string;
+  profileGridUrl?: string;
+  posterUrl?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  durationSeconds?: number;
+  format?: string;
+  processingStatus?: MediaProcessingStatus;
+  processingError?: string;
+  crop?: { x: number; y: number; width: number; height: number; aspectRatio: number };
   title?: string;
   caption: string;
   hashtags: string[];
   engagementCredits: number;
   rightsAttestation: RightsAttestation;
-  contentPolicyAttestation: ContentPolicyAttestation;
-  status: "active" | "deleted";
+  status: "processing" | "active" | "deleted";
   createdAt: Date;
   updatedAt: Date;
 }
@@ -50,6 +57,31 @@ const postSchema = new Schema<PostRecord>(
       type: String,
       required: true,
       enum: ["image", "video"],
+    },
+    originalUrl: { type: String, trim: true, maxlength: 2048 },
+    originalPublicId: { type: String, trim: true, maxlength: 255 },
+    processedPublicId: { type: String, trim: true, maxlength: 255 },
+    profileGridPublicId: { type: String, trim: true, maxlength: 255 },
+    posterPublicId: { type: String, trim: true, maxlength: 255 },
+    processedUrl: { type: String, trim: true, maxlength: 2048 },
+    profileGridUrl: { type: String, trim: true, maxlength: 2048 },
+    posterUrl: { type: String, trim: true, maxlength: 2048 },
+    width: { type: Number, min: 1 },
+    height: { type: Number, min: 1 },
+    aspectRatio: { type: Number, min: 0.01 },
+    durationSeconds: { type: Number, min: 0 },
+    format: { type: String, trim: true, maxlength: 32 },
+    processingStatus: {
+      type: String,
+      enum: ["UPLOADING", "VALIDATING", "PROCESSING", "READY", "FAILED"],
+    },
+    processingError: { type: String, trim: true, maxlength: 240 },
+    crop: {
+      x: { type: Number, min: 0 },
+      y: { type: Number, min: 0 },
+      width: { type: Number, min: 1 },
+      height: { type: Number, min: 1 },
+      aspectRatio: { type: Number, min: 0.01 },
     },
     title: {
       type: String,
@@ -82,17 +114,9 @@ const postSchema = new Schema<PostRecord>(
       ip: { type: String, required: true, trim: true, maxlength: 128 },
       textVersion: { type: String, required: true, trim: true, maxlength: 256 },
     },
-    contentPolicyAttestation: {
-      userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-      consentStatus: { type: Boolean, required: true },
-      timestamp: { type: Date, required: true },
-      ip: { type: String, required: true, trim: true, maxlength: 128 },
-      text: { type: String, required: true, trim: true, maxlength: 256 },
-      textVersion: { type: String, required: true, trim: true, maxlength: 64 },
-    },
     status: {
       type: String,
-      enum: ["active", "deleted"],
+      enum: ["processing", "active", "deleted"],
       default: "active",
       required: true,
     },

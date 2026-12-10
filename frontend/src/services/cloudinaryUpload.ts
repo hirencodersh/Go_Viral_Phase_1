@@ -15,6 +15,7 @@ interface UploadSignature {
   allowedFormats: string[];
   maxBytes: number;
   resourceType: CloudinaryResourceType;
+  deliveryType: "authenticated" | "upload";
 }
 
 interface UploadSignatureEnvelope {
@@ -59,6 +60,7 @@ export async function uploadMediaToCloudinary(
   form.append("public_id", signature.publicId);
   form.append("allowed_formats", signature.allowedFormats.join(","));
   form.append("overwrite", "false");
+  form.append("type", signature.deliveryType);
 
   const uploadUrl =
     `https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/${signature.resourceType}/upload`;
@@ -85,6 +87,7 @@ export async function uploadMediaToCloudinary(
       chunkForm.append("public_id", signature.publicId);
       chunkForm.append("allowed_formats", signature.allowedFormats.join(","));
       chunkForm.append("overwrite", "false");
+      chunkForm.append("type", signature.deliveryType);
 
       const chunkResponse = await axios.post<CloudinaryUploadResponse>(
         uploadUrl,

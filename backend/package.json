@@ -7,6 +7,8 @@
     "dev": "dotenv -e .env.development -- tsx watch src/server.ts",
     "start": "node dist/server.js",
     "email:verify": "dotenv -e .env.development -- tsx src/scripts/verifySmtp.ts",
+    "media:worker": "dotenv -e .env.development -- tsx src/mediaWorker.ts",
+    "media:worker:start": "node dist/mediaWorker.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "jest --passWithNoTests",
@@ -15,6 +17,7 @@
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "bullmq": "^5.58.5",
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -24,10 +27,12 @@
     "express-validator": "^6.6.1",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "ioredis": "^5.6.1",
     "mongoose": "^8.24.11",
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.1",
+    "sharp": "^0.34.3",
     "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.7"
   },
@@ -57,5 +62,8 @@
   "license": "MIT",
   "keywords": [],
   "author": "",
-  "type": "commonjs"
+  "type": "commonjs",
+  "allowScripts": {
+    "sharp@0.34.5": true
+  }
 }

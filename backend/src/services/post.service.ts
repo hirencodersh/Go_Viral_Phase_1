@@ -1,7 +1,7 @@
 import { Types, type FilterQuery } from "mongoose";
 import { z } from "zod";
 import "../models/Profile";
-import { Post, type ContentPolicyAttestation, type PostMediaType, type PostRecord } from "../models/Post";
+import { Post, type PostMediaType, type PostRecord } from "../models/Post";
 import { PostLike } from "../models/PostLike";
 import { AppError } from "../utils/AppError";
 
@@ -9,6 +9,8 @@ interface CreatePostInput {
   authorId: string;
   mediaUrl: string;
   mediaType: PostMediaType;
+  originalPublicId?: string;
+  crop?: { x: number; y: number; width: number; height: number; aspectRatio: number };
   title?: string;
   caption: string;
   rightsAttestation?: {
@@ -17,7 +19,6 @@ interface CreatePostInput {
     ip: string;
     textVersion: string;
   };
-  contentPolicyAttestation: ContentPolicyAttestation;
 }
 
 interface UpdatePostInput {
@@ -46,6 +47,16 @@ interface PostEntry {
   isLiked: boolean;
   mediaUrl: string;
   mediaType: PostMediaType;
+  profileGridUrl?: string;
+  posterUrl?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  durationSeconds?: number;
+  format?: string;
+  processingStatus?: string;
+  processingError?: string;
+  status?: "processing" | "active";
   createdAt: string;
   author: {
     id: string;
@@ -120,7 +131,18 @@ const toPostEntry = (post: {
   hashtags: string[];
   engagementCredits?: number;
   mediaUrl: string;
+  processedUrl?: string;
   mediaType: PostMediaType;
+  profileGridUrl?: string;
+  posterUrl?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  durationSeconds?: number;
+  format?: string;
+  processingStatus?: string;
+  processingError?: string;
+  status: "processing" | "active" | "deleted";
   createdAt: Date;
 }): PostEntry => {
   if (!post.author?.profile) {
@@ -135,8 +157,18 @@ const toPostEntry = (post: {
     hashtags: post.hashtags || [],
     engagementCredits: post.engagementCredits || 0,
     isLiked: false,
-    mediaUrl: post.mediaUrl,
+    mediaUrl: post.processedUrl || post.mediaUrl,
     mediaType: post.mediaType,
+    profileGridUrl: post.profileGridUrl,
+    posterUrl: post.posterUrl,
+    width: post.width,
+    height: post.height,
+    aspectRatio: post.aspectRatio,
+    durationSeconds: post.durationSeconds,
+    format: post.format,
+    processingStatus: post.processingStatus,
+    processingError: post.processingError,
+    status: post.status === "active" ? "active" : "processing",
     createdAt: post.createdAt.toISOString(),
     author: {
       id: post.author._id.toString(),
@@ -210,6 +242,12 @@ export const postService = {
       author: new Types.ObjectId(input.authorId),
       mediaUrl: input.mediaUrl,
       mediaType: input.mediaType,
+      ...(input.originalPublicId ? {
+        originalPublicId: input.originalPublicId,
+        originalUrl: input.mediaUrl,
+        crop: input.crop,
+        processingStatus: "UPLOADING",
+      } : {}),
       title: input.title || "",
       caption: removeHashtags(input.caption),
       hashtags: extractHashtags(input.caption),
@@ -222,8 +260,7 @@ export const postService = {
             textVersion: input.rightsAttestation.textVersion,
           }
         : undefined,
-      contentPolicyAttestation: input.contentPolicyAttestation,
-      status: "active",
+      status: input.originalPublicId ? "processing" : "active",
     });
     const populated = await post.populate<{ author: PopulatedAuthor | null }>(
       authorPopulation
@@ -309,7 +346,7 @@ export const postService = {
     if (post.status === "deleted") return;
 
     await Post.updateOne(
-      { _id: post._id, author: new Types.ObjectId(authorId), status: "active" },
+      { _id: post._id, author: new Types.ObjectId(authorId), status: { $in: ["active", "processing"] } },
       { $set: { status: "deleted" } }
     );
   },

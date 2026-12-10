@@ -12,6 +12,7 @@ interface Props {
   paused?: boolean;
   fluid?: boolean;
   keepControlsVisible?: boolean;
+  aspectRatio?: number;
 }
 
 function getSourceType(src: string, sourceType?: string): string | undefined {
@@ -31,12 +32,13 @@ export function VideoPlayer({
   paused = false,
   fluid = false,
   keepControlsVisible = false,
+  aspectRatio: savedAspectRatio,
 }: Props) {
   const videoElementRef = useRef<HTMLVideoElement | null>(null);
   const playerRef = useRef<VideoJsPlayer | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<string>("16 / 9");
+  const [aspectRatio, setAspectRatio] = useState<string>(savedAspectRatio ? String(savedAspectRatio) : "16 / 9");
   const resolvedPoster = poster ?? getVideoPosterUrl(src);
 
   useEffect(() => {
@@ -54,8 +56,7 @@ export function VideoPlayer({
       const width = activePlayer?.videoWidth() ?? 0;
       const height = activePlayer?.videoHeight() ?? 0;
       if (width > 0 && height > 0) {
-        // Clamp container ratio so tall portrait videos keep a full-width, usable control bar.
-        const clamped = Math.min(2.35, Math.max(0.75, width / height));
+        const clamped = Math.min(1.91, Math.max(9 / 16, width / height));
         setAspectRatio(String(Number(clamped.toFixed(4))));
       }
     };

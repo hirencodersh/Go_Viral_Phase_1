@@ -57,6 +57,7 @@ describe("Cloudinary media uploads", () => {
       folder: `social-media-platform/${userId}/posts`,
       allowedFormats: ["jpg", "jpeg", "png", "webp"],
       resourceType: "image",
+      deliveryType: "authenticated",
       maxBytes: 10 * 1024 * 1024,
     });
     expect(signature.publicId).toMatch(
@@ -95,7 +96,7 @@ describe("Cloudinary media uploads", () => {
     ).resolves.toBe(secureUrl);
     expect(resource).toHaveBeenCalledWith(publicId, {
       resource_type: "image",
-      type: "upload",
+      type: "authenticated",
     });
   });
 
@@ -183,7 +184,7 @@ describe("Cloudinary media uploads", () => {
     ).rejects.toMatchObject({ statusCode: 400 });
     expect(destroy).toHaveBeenCalledWith(publicId, {
       resource_type: "image",
-      type: "upload",
+      type: "authenticated",
       invalidate: true,
     });
   });

@@ -17,7 +17,7 @@ export function PostMediaThumbnail({ post }: Props) {
   const [videoFailed, setVideoFailed] = useState(false);
 
   if (post.mediaType === "video") {
-    const posterUrl = posterFailed ? undefined : getVideoPosterUrl(post.mediaUrl);
+    const posterUrl = posterFailed ? undefined : (post.profileGridUrl || post.posterUrl || getVideoPosterUrl(post.mediaUrl));
 
     return (
       <>
@@ -58,7 +58,7 @@ export function PostMediaThumbnail({ post }: Props) {
 
   return (
     <img
-      src={post.mediaUrl}
+      src={post.profileGridUrl || post.mediaUrl}
       alt={post.caption || "Post media"}
       loading="lazy"
       onError={() => setImageFailed(true)}

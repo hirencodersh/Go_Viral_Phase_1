@@ -43,16 +43,78 @@ field-level `errors`.
 | `POST` | `/api/auth/logout` | Clear the session cookie |
 | `GET` | `/api/auth/me` | Return the authenticated user |
 | `GET` | `/api/posts` | Return the latest 50 posts |
-| `POST` | `/api/posts` | Publish an image or video with a required title (100 chars) and caption (500 chars) |
+| `POST` | `/api/posts` | Start a private media upload and background processing job (HTTP 202) |
+| `GET` | `/api/posts/:postId/processing` | Check the owner's upload/processing status |
+| `POST` | `/api/posts/:postId/retry` | Retry a failed media processing job |
+| `GET` | `/api/posts/:postId/processing` | Check the owner's upload/processing status |
+| `POST` | `/api/posts/:postId/retry` | Retry a failed media processing job |
 | `PATCH` | `/api/posts/:postId` | Edit the title and caption of your post |
 | `DELETE` | `/api/posts/:postId` | Delete your post |
 | `GET` | `/api/posts/explore` | Explore all users' posts with cursor pagination |
 
-Post uploads accept JPG, PNG, WebP, MP4, WebM, and MOV files up to 50 MB.
-Post metadata and author references are stored in MongoDB; uploaded media is
-stored in Cloudinary. Configure all three `CLOUDINARY_*` variables to enable
-uploads. Existing files in the local `uploads/` directory remain available
-only where that directory is still present.
+Post originals upload directly to authenticated Cloudinary storage (images up
+to 10 MB; MP4/MOV videos up to 500 MB). The API creates a private pending post,
+then a separate BullMQ worker validates and processes the actual file. Images
+are auto-oriented, cropped according to the submitted pixel crop, converted to
+metadata-free WebP derivatives, and accompanied by a centered 3:4 profile-grid
+thumbnail. Videos are probed with FFprobe, checked for duration and display
+aspect ratio, converted to H.264/AAC MP4, and given a poster. A post enters the
+public feed only after processing succeeds. Older posts without derivative
+fields continue to use their existing `mediaUrl`.
+
+Media processing requires the existing Cloudinary credentials plus Redis and
+system `ffmpeg`/`ffprobe` executables on the worker's PATH. Install the npm
+packages with `npm ci`, run Redis locally or supply a managed Redis URL, and
+install FFmpeg/FFprobe for your operating system (for example, use the FFmpeg
+package from your OS package manager). Verify them with `ffmpeg -version` and
+`ffprobe -version`. Run the API with `npm run dev` and the worker in a second
+backend terminal with `npm run media:worker`. Set `REDIS_URL` in both processes;
+`MEDIA_WORKER_CONCURRENCY` defaults to 1 to limit memory and CPU use.
+
+The post create request contains `mediaUrl`, `mediaPublicId`, `mediaType`, the
+caption, and the existing rights/content confirmations. Images also submit
+`crop: { x, y, width, height, aspectRatio }`, with coordinates in pixels from
+the auto-oriented browser image and aspect ratio 1, 0.8, or 1.91. Video crop
+instructions are rejected. The response is HTTP 202, for example:
+
+```json
+{
+  "mediaUrl": "https://res.cloudinary.com/<cloud>/image/authenticated/.../photo.jpg",
+  "mediaPublicId": "social-media-platform/<user-id>/posts/<upload-id>",
+  "mediaType": "image",
+  "crop": { "x": 120, "y": 40, "width": 960, "height": 1200, "aspectRatio": 0.8 },
+  "caption": "A day outside #weekend",
+  "copyrightConfirmed": true,
+  "contentPolicyConfirmed": true
+}
+```
+
+```json
+{"success":true,"message":"Media uploaded; processing has started","data":{"id":"…","processingStatus":"VALIDATING","status":"processing"}}
+```
+
+The authenticated owner polls `GET /api/posts/:postId/processing`; it returns
+`VALIDATING`, `PROCESSING`, `READY`, or `FAILED` plus a safe error message.
+`POST /api/posts/:postId/retry` requeues a failed job. On `READY`, fetch the
+post normally; its response includes derivative `mediaUrl`, `profileGridUrl`,
+`posterUrl`, verified dimensions, aspect ratio, duration (for video), format,
+and processing status. The original URL and private Cloudinary ID are never
+returned in feed or profile responses.
+
+Render's Blueprint includes a separate paid `starter` media worker because
+Render does not offer a free compute plan for background workers. Configure
+the same `REDIS_URL` for the web and worker services, and configure `MONGO_URI`
+and the three Cloudinary variables on the worker. Vercel functions cannot host a
+durable worker; run the built `node dist/mediaWorker.js` process in a separate
+worker environment using the same Redis and MongoDB configuration. Without a
+running worker, new posts stay pending and cannot appear in feeds.
+
+Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and
+`CLOUDINARY_API_SECRET` only in backend environments. New originals, including
+profile-photo uploads, use Cloudinary's `authenticated` delivery type; processed
+feed media and thumbnails use separate public assets. Keep Cloudinary's
+authenticated asset delivery enabled for the account. Never expose the API
+secret through a `VITE_` variable.
 
 MongoDB keeps account credentials in `users`, public profile details in
 `profiles` (one profile per user), and media post metadata in `posts`.

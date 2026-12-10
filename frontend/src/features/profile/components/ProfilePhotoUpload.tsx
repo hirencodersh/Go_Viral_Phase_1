@@ -23,7 +23,7 @@ interface CropOffset {
 }
 
 const CROP_FRAME_SIZE = 260;
-const CROP_OUTPUT_SIZE = 512;
+const CROP_OUTPUT_SIZE = 320;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 
@@ -220,6 +220,10 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
   const handleSave = async () => {
     if (!selectedImage || !imageDimensions || busy) return;
     setFileError(null);
+    if (imageDimensions.width < CROP_OUTPUT_SIZE || imageDimensions.height < CROP_OUTPUT_SIZE) {
+      setFileError("Profile photo must be at least 320px wide and tall.");
+      return;
+    }
     try {
       const croppedFile = await cropImageToFile(
         selectedImage.url,

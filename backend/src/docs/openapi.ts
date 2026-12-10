@@ -498,9 +498,9 @@
       },
       post: {
         tags: ["Posts"],
-        summary: "Publish a photo or video post",
+        summary: "Start processing a photo or video post",
         description:
-          "Fans and creators can publish verified Cloudinary JPG, PNG, WebP, MP4, WebM, or MOV uploads up to 50 MB with a title and optional caption.",
+          "Uploads use authenticated Cloudinary storage. The API validates ownership and queues processing; the post enters feeds only after processing succeeds. Images may include a backend-validated crop. Videos accept MP4/MOV up to 500 MB and 300 seconds.",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -512,35 +512,85 @@
                   "mediaUrl",
                   "mediaPublicId",
                   "mediaType",
-                  "title",
-                  "caption",
                   "copyrightConfirmed",
-                  "contentPolicyConfirmed",
                 ],
                 properties: {
                   mediaUrl: { type: "string", format: "uri" },
                   mediaPublicId: { type: "string" },
                   mediaType: { type: "string", enum: ["image", "video"] },
-                  title: { type: "string", minLength: 1, maxLength: 100 },
-                  caption: { type: "string", minLength: 1, maxLength: 500 },
+                  title: { type: "string", maxLength: 100 },
+                  caption: { type: "string", maxLength: 2200 },
+                  crop: {
+                    type: "object",
+                    required: ["x", "y", "width", "height", "aspectRatio"],
+                    properties: {
+                      x: { type: "number", minimum: 0 },
+                      y: { type: "number", minimum: 0 },
+                      width: { type: "number", exclusiveMinimum: 0 },
+                      height: { type: "number", exclusiveMinimum: 0 },
+                      aspectRatio: { type: "number", enum: [1, 0.8, 1.91] },
+                    },
+                  },
                   copyrightConfirmed: { type: "boolean", enum: [true] },
-                  contentPolicyConfirmed: { type: "boolean", enum: [true] },
                 },
               },
             },
           },
         },
         responses: {
-          "201": {
-            description: "Post published",
+          "202": {
+            description: "Upload accepted and queued for media processing",
             content: {
               "application/json": {
-                schema: { $ref: "#/components/schemas/PostResponse" },
+                schema: {
+                  type: "object",
+                  required: ["success", "message", "data"],
+                  properties: {
+                    success: { type: "boolean" },
+                    message: { type: "string" },
+                    data: {
+                      type: "object",
+                      required: ["id", "processingStatus", "status"],
+                      properties: {
+                        id: { type: "string" },
+                        processingStatus: { type: "string", enum: ["VALIDATING", "FAILED"] },
+                        status: { type: "string", enum: ["processing"] },
+                      },
+                    },
+                  },
+                },
               },
             },
           },
           "400": { $ref: "#/components/responses/ValidationError" },
           "401": { $ref: "#/components/responses/UnauthorizedError" },
+        },
+      },
+    },
+    "/api/posts/{postId}/processing": {
+      get: {
+        tags: ["Posts"],
+        summary: "Get processing status for an owned post",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [{ name: "postId", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": { description: "Current validation, processing, ready, or failed status" },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "404": { description: "Post not found" },
+        },
+      },
+    },
+    "/api/posts/{postId}/retry": {
+      post: {
+        tags: ["Posts"],
+        summary: "Retry media processing for a failed or stuck owned post",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+        parameters: [{ name: "postId", in: "path", required: true, schema: { type: "string" } }],
+        responses: {
+          "202": { description: "Media processing requeued" },
+          "401": { $ref: "#/components/responses/UnauthorizedError" },
+          "404": { description: "Retryable post upload not found" },
+          "503": { description: "Queue unavailable" },
         },
       },
     },
@@ -557,7 +607,7 @@
         tags: ["Posts"],
         summary: "Edit a post",
         description:
-          "Updates the title and caption of a post owned by the authenticated user. Include mediaUrl, mediaPublicId, and mediaType together to replace its media.",
+          "Updates the title and caption of an active post owned by the authenticated user.",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -568,7 +618,7 @@
                 required: ["title", "caption"],
                 properties: {
                   title: { type: "string", minLength: 1, maxLength: 100 },
-                  caption: { type: "string", minLength: 1, maxLength: 500 },
+                  caption: { type: "string", maxLength: 2200 },
                   mediaUrl: { type: "string", format: "uri" },
                   mediaPublicId: { type: "string" },
                   mediaType: { type: "string", enum: ["image", "video"] },
@@ -761,6 +811,14 @@
           isLiked: { type: "boolean" },
           mediaUrl: { type: "string", format: "uri" },
           mediaType: { type: "string", enum: ["image", "video"] },
+          profileGridUrl: { type: "string", format: "uri" },
+          posterUrl: { type: "string", format: "uri" },
+          width: { type: "integer", minimum: 1 },
+          height: { type: "integer", minimum: 1 },
+          aspectRatio: { type: "number", exclusiveMinimum: 0 },
+          durationSeconds: { type: "number", minimum: 0 },
+          format: { type: "string" },
+          processingStatus: { type: "string", enum: ["UPLOADING", "VALIDATING", "PROCESSING", "READY", "FAILED"] },
           createdAt: { type: "string", format: "date-time" },
           author: { $ref: "#/components/schemas/PostAuthor" },
         },

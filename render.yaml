@@ -36,3 +36,28 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
+      - key: REDIS_URL
+        sync: false
+
+  - type: worker
+    name: go-viral-media-worker
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci --include=dev --prefix backend && npm run build --prefix backend
+    startCommand: npm run media:worker:start --prefix backend
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: MEDIA_WORKER_CONCURRENCY
+        value: "1"
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
