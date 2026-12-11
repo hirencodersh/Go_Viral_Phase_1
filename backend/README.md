@@ -54,7 +54,8 @@ field-level `errors`.
 
 Post originals upload directly to authenticated Cloudinary storage (images up
 to 10 MB; MP4/MOV videos up to 500 MB). The API creates a private pending post,
-then a separate BullMQ worker validates and processes the actual file. Images
+then a BullMQ worker validates and processes the actual file. In the standard
+server setup, the worker runs in the API process when `REDIS_URL` is configured. Images
 are auto-oriented, cropped according to the submitted pixel crop, converted to
 metadata-free WebP derivatives, and accompanied by a centered 3:4 profile-grid
 thumbnail. Videos are probed with FFprobe, checked for duration and display
@@ -67,9 +68,10 @@ system `ffmpeg`/`ffprobe` executables on the worker's PATH. Install the npm
 packages with `npm ci`, run Redis locally or supply a managed Redis URL, and
 install FFmpeg/FFprobe for your operating system (for example, use the FFmpeg
 package from your OS package manager). Verify them with `ffmpeg -version` and
-`ffprobe -version`. Run the API with `npm run dev` and the worker in a second
-backend terminal with `npm run media:worker`. Set `REDIS_URL` in both processes;
-`MEDIA_WORKER_CONCURRENCY` defaults to 1 to limit memory and CPU use.
+`ffprobe -version`. Run the API with `npm run dev`; with `REDIS_URL` set, it
+starts the worker automatically. `npm run media:worker` remains available for
+running a standalone worker when needed. `MEDIA_WORKER_CONCURRENCY` defaults to
+1 to limit memory and CPU use.
 
 The post create request contains `mediaUrl`, `mediaPublicId`, `mediaType`, the
 caption, and the existing rights/content confirmations. Images also submit

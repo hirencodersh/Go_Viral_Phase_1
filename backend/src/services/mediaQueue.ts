@@ -6,7 +6,7 @@ export interface MediaProcessingJob {
 }
 
 export const MEDIA_QUEUE_UNAVAILABLE_MESSAGE =
-  "Redis is unavailable. Start Redis and the media worker, then retry processing.";
+  "Redis is unavailable. Check the Redis service, then retry processing.";
 
 let redis: Redis | undefined;
 let queue: Queue<MediaProcessingJob> | undefined;
