@@ -64,7 +64,7 @@ public feed only after processing succeeds. Older posts without derivative
 fields continue to use their existing `mediaUrl`.
 
 Media processing requires the existing Cloudinary credentials plus Redis and
-system `ffmpeg`/`ffprobe` executables on the worker's PATH. Install the npm
+system `ffmpeg`/`ffprobe` executables on the API process's PATH. Install the npm
 packages with `npm ci`, run Redis locally or supply a managed Redis URL, and
 install FFmpeg/FFprobe for your operating system (for example, use the FFmpeg
 package from your OS package manager). Verify them with `ffmpeg -version` and
@@ -72,6 +72,10 @@ package from your OS package manager). Verify them with `ffmpeg -version` and
 starts the worker automatically. `npm run media:worker` remains available for
 running a standalone worker when needed. `MEDIA_WORKER_CONCURRENCY` defaults to
 1 to limit memory and CPU use.
+
+If FFmpeg is installed outside `PATH`, set `FFMPEG_PATH` and `FFPROBE_PATH` to
+the executable paths. A missing executable is reported as a video-tool setup
+error instead of the generic media-processing message.
 
 The post create request contains `mediaUrl`, `mediaPublicId`, `mediaType`, the
 caption, and the existing rights/content confirmations. Images also submit

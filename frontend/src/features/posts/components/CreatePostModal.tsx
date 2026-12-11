@@ -381,7 +381,10 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           )}
 
           {error && (
-            <div className="form-alert" role="alert">
+            <div
+              className={`form-alert${pendingPostId && error.includes("still processing") ? " form-alert-warning" : ""}`}
+              role={pendingPostId && error.includes("still processing") ? "status" : "alert"}
+            >
               {error}
             </div>
           )}
@@ -431,7 +434,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
               type="submit"
               disabled={isSubmitting || !media || Boolean(failedPostId || pendingPostId) || (media.type.startsWith("image/") && !cropArea)}
             >
-              {isSubmitting ? (uploadProgress >= 100 ? (media?.type.startsWith("video/") ? "Processing your video…" : "Processing your photo…") : "Uploading…") : "Publish post"}
+              {isSubmitting ? (uploadProgress >= 100 ? (media?.type.startsWith("video/") ? "Publishing your video…" : "Processing your photo…") : "Uploading…") : "Publish post"}
             </button>
           </div>
         </form>

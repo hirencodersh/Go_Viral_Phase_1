@@ -7,6 +7,7 @@ import {
   COPYRIGHT_TEXT,
   destroyUploadedAsset,
   verifyUploadedAsset,
+  verifyUploadedVideo,
 } from "../services/cloudinary.service";
 import { getClientIp } from "../utils/clientIp";
 import {
@@ -99,7 +100,10 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
   if (parsed.data.mediaType === "video" && parsed.data.crop) {
     throw new AppError(400, "Video uploads do not support cropping");
   }
-  const mediaUrl = await verifyUploadedAsset(
+  const videoMetadata = parsed.data.mediaType === "video"
+    ? await verifyUploadedVideo(req.auth.userId, parsed.data.mediaPublicId, parsed.data.mediaUrl)
+    : undefined;
+  const mediaUrl = videoMetadata?.playbackUrl || await verifyUploadedAsset(
     req.auth.userId,
     cloudinaryPurpose[parsed.data.mediaType],
     parsed.data.mediaPublicId,
@@ -112,6 +116,8 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
       authorId: req.auth.userId,
       mediaUrl,
       mediaType: parsed.data.mediaType,
+      publishImmediately: parsed.data.mediaType === "video",
+      ...(videoMetadata ? { videoMetadata } : {}),
       originalPublicId: parsed.data.mediaPublicId,
       crop: parsed.data.crop,
       title: parsed.data.title,
@@ -137,10 +143,19 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     await enqueueMediaProcessing(post.id);
   } catch (error) {
     processingStatus = "FAILED";
-    await Post.updateOne({ _id: post.id, author: req.auth.userId, status: "processing" }, {
+    await Post.updateOne({ _id: post.id, author: req.auth.userId, status: { $in: ["processing", "active"] } }, {
       $set: { processingStatus, processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE },
     });
     console.error("Could not enqueue post media:", error instanceof Error ? error.message : "Unknown queue error");
+  }
+  if (parsed.data.mediaType === "video") {
+    const visiblePost = await postService.getPost(post.id, req.auth.userId);
+    res.status(201).json({
+      success: true,
+      message: processingStatus === "FAILED" ? "Video post published; optimization can be retried" : "Video post published; optimization continues in the background",
+      data: { post: postForResponse(visiblePost, req), processingStatus },
+    });
+    return;
   }
   res.status(202).json({
     success: true,
@@ -166,7 +181,10 @@ export const retryPostProcessing = asyncHandler(async (req, res) => {
   const post = await Post.findOne({
     _id: req.params.postId,
     author: req.auth.userId,
-    status: "processing",
+    $or: [
+      { status: "processing" },
+      { status: "active", mediaType: "video" },
+    ],
     processingStatus: { $in: ["FAILED", "UPLOADING"] },
   });
   if (!post) throw new AppError(404, "Failed post upload not found");

@@ -16,10 +16,26 @@ import type { MediaProcessingJob } from "./mediaQueue";
 
 const execFileAsync = promisify(execFile);
 const VIDEO_RATIO_ERROR = "Please upload a video between landscape 1.91:1 and vertical 9:16";
+const VIDEO_TOOLS_MISSING_ERROR = "Video processing requires FFmpeg and FFprobe. Install them or set FFMPEG_PATH and FFPROBE_PATH.";
+const ffmpegExecutable = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
+const ffprobeExecutable = process.env.FFPROBE_PATH?.trim() || "ffprobe";
+
+async function runMediaCommand(executable: string, args: string[], options: Parameters<typeof execFileAsync>[2]) {
+  try {
+    return await execFileAsync(executable, args, options);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      throw new Error(VIDEO_TOOLS_MISSING_ERROR);
+    }
+    throw error;
+  }
+}
+
 const safeProcessingError = (error: unknown) => {
   const message = error instanceof Error ? error.message : "";
   const allowed = [
     VIDEO_RATIO_ERROR,
+    VIDEO_TOOLS_MISSING_ERROR,
     "Videos must be 5 minutes or shorter",
     "The cropped image must be at least 320px wide",
     "The selected image crop is invalid. Please adjust the crop and try again.",
@@ -104,8 +120,9 @@ interface ProbeStream { codec_type?: string; width?: number; height?: number; ta
 interface ProbeData { format?: { duration?: string }; streams?: ProbeStream[]; }
 
 async function processVideo(post: MediaPost, inputPath: string, directory: string) {
-  const { stdout } = await execFileAsync("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", inputPath], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 });
-  const probe = JSON.parse(stdout) as ProbeData;
+  console.info(`Media job ${post.id}: probing video`);
+  const { stdout } = await runMediaCommand(ffprobeExecutable, ["-v", "error", "-show_streams", "-show_format", "-of", "json", inputPath], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 });
+  const probe = JSON.parse(stdout.toString()) as ProbeData;
   const streams = probe.streams || [];
   const video = streams.find((stream) => stream.codec_type === "video");
   const duration = Number(probe.format?.duration || 0);
@@ -119,12 +136,18 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
   if (aspectRatio < 9 / 16 || aspectRatio > 1.91) throw new Error(VIDEO_RATIO_ERROR);
   const videoPath = path.join(directory, "processed.mp4");
   const posterPath = path.join(directory, "poster.jpg");
-  await execFileAsync("ffmpeg", ["-y", "-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-filter_threads", "2", "-vf", "scale='min(1080,iw)':-2,fps=30", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", videoPath], { timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
+  // Prioritize encoding speed for 1440p/4K originals after they are downscaled
+  // to 1080p. This can produce somewhat larger output files than veryfast.
+  const encodingPreset = Math.max(displayWidth, displayHeight) > 1920 ? "ultrafast" : "veryfast";
+  console.info(`Media job ${post.id}: encoding video (${Math.round(duration)}s, ${displayWidth}x${displayHeight}, ${encodingPreset})`);
+  await runMediaCommand(ffmpegExecutable, ["-y", "-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-filter_threads", "2", "-vf", "scale='min(1080,iw)':-2,fps=30", "-c:v", "libx264", "-threads", "2", "-preset", encodingPreset, "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", videoPath], { timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
+  console.info(`Media job ${post.id}: video encoding completed; creating poster`);
   const posterAt = duration <= 1 ? Math.min(0.1, duration / 2) : 1;
-  await execFileAsync("ffmpeg", ["-y", "-ss", posterAt.toFixed(3), "-i", videoPath, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
-  const outputProbe = await execFileAsync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", videoPath], { timeout: 30_000, maxBuffer: 1024 * 1024 });
-  const outputStream = (JSON.parse(outputProbe.stdout) as ProbeData).streams?.[0];
+  await runMediaCommand(ffmpegExecutable, ["-y", "-ss", posterAt.toFixed(3), "-i", videoPath, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
+  const outputProbe = await runMediaCommand(ffprobeExecutable, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", videoPath], { timeout: 30_000, maxBuffer: 1024 * 1024 });
+  const outputStream = (JSON.parse(outputProbe.stdout.toString()) as ProbeData).streams?.[0];
   if (!outputStream?.width || !outputStream.height) throw new Error("Could not verify the processed video");
+  console.info(`Media job ${post.id}: uploading processed video and thumbnails`);
   const videoAsset = await uploadProcessedFile(videoPath, `${post.author.toString()}/posts/${post.id}/processed`, "video", "mp4");
   let posterAsset;
   try {
@@ -199,13 +222,14 @@ export async function processPostMedia(postId: string) {
     delete stored.processedPublicId;
     delete stored.profileGridPublicId;
     delete stored.posterPublicId;
-    const updated = await Post.updateOne({ _id: postId, status: "processing" }, { $set: { ...stored, processedPublicId, profileGridPublicId, posterPublicId, processingStatus: "READY", processingError: "", status: "active", mediaUrl } });
+    const updated = await Post.updateOne({ _id: postId, status: { $in: ["processing", "active"] } }, { $set: { ...stored, processedPublicId, profileGridPublicId, posterPublicId, processingStatus: "READY", processingError: "", status: "active", mediaUrl } });
     if (updated.matchedCount === 0) {
       await Promise.all(derivativeIds.map((asset) => destroyUploadedAsset(asset.id, asset.type)));
     }
   } catch (error) {
+    console.error(`Media job ${postId} failed:`, error instanceof Error ? error.message : "Unknown processing error");
     await Promise.all(derivativeIds.map((asset) => destroyUploadedAsset(asset.id, asset.type)));
-    await Post.updateOne({ _id: postId, status: "processing" }, { $set: { processingStatus: "FAILED", processingError: safeProcessingError(error) } });
+    await Post.updateOne({ _id: postId, status: { $in: ["processing", "active"] } }, { $set: { processingStatus: "FAILED", processingError: safeProcessingError(error) } });
     throw error;
   } finally {
     if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true });

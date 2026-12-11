@@ -9,6 +9,8 @@ interface CreatePostInput {
   authorId: string;
   mediaUrl: string;
   mediaType: PostMediaType;
+  publishImmediately?: boolean;
+  videoMetadata?: { width?: number; height?: number; durationSeconds?: number; format: string };
   originalPublicId?: string;
   crop?: { x: number; y: number; width: number; height: number; aspectRatio: number };
   title?: string;
@@ -242,11 +244,12 @@ export const postService = {
       author: new Types.ObjectId(input.authorId),
       mediaUrl: input.mediaUrl,
       mediaType: input.mediaType,
+      ...(input.videoMetadata || {}),
       ...(input.originalPublicId ? {
         originalPublicId: input.originalPublicId,
         originalUrl: input.mediaUrl,
         crop: input.crop,
-        processingStatus: "UPLOADING",
+        processingStatus: input.publishImmediately ? "VALIDATING" : "UPLOADING",
       } : {}),
       title: input.title || "",
       caption: removeHashtags(input.caption),
@@ -260,7 +263,7 @@ export const postService = {
             textVersion: input.rightsAttestation.textVersion,
           }
         : undefined,
-      status: input.originalPublicId ? "processing" : "active",
+      status: input.originalPublicId && !input.publishImmediately ? "processing" : "active",
     });
     const populated = await post.populate<{ author: PopulatedAuthor | null }>(
       authorPopulation

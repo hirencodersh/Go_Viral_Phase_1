@@ -83,6 +83,29 @@
           },
         },
         responses: {
+          "201": {
+            description: "Video post is visible while optimization continues in the background",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "message", "data"],
+                  properties: {
+                    success: { type: "boolean" },
+                    message: { type: "string" },
+                    data: {
+                      type: "object",
+                      required: ["post", "processingStatus"],
+                      properties: {
+                        post: { $ref: "#/components/schemas/Post" },
+                        processingStatus: { type: "string", enum: ["UPLOADING", "VALIDATING", "PROCESSING", "READY", "FAILED"] },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
           "202": {
             description: "Pending account created; email verification is required",
             content: {

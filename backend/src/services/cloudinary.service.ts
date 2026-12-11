@@ -170,6 +170,46 @@ export const verifyUploadedAsset = async (
   return resource.secure_url;
 };
 
+export const verifyUploadedVideo = async (
+  userId: string,
+  publicId: string,
+  secureUrl: string
+): Promise<{ originalUrl: string; playbackUrl: string; format: string; width?: number; height?: number; durationSeconds?: number }> => {
+  const originalUrl = await verifyUploadedAsset(userId, "post-video", publicId, secureUrl);
+  let resource;
+  try {
+    resource = await cloudinary.api.resource(publicId, {
+      resource_type: "video",
+      type: "authenticated",
+    });
+  } catch (error) {
+    console.error("Cloudinary video metadata lookup failed:", error instanceof Error ? error.message : "Unknown Cloudinary error");
+    throw new AppError(503, "Could not verify uploaded video details");
+  }
+  // Cloudinary's Admin API can omit technical metadata for some authenticated
+  // uploads. Verification above checks ownership, format and byte limit; FFprobe
+  // in the background processor is the source of truth for playability,
+  // duration and dimensions. Do not reject a valid upload just because these
+  // optional fields are absent here.
+  const width = Number(resource.width);
+  const height = Number(resource.height);
+  const duration = Number(resource.duration);
+  const durationSeconds = Number.isFinite(duration) && duration > 0 ? duration : undefined;
+  const validWidth = Number.isFinite(width) && width > 0 ? width : undefined;
+  const validHeight = Number.isFinite(height) && height > 0 ? height : undefined;
+  const format = String(resource.format || new URL(originalUrl).pathname.split(".").pop() || "mp4").toLowerCase();
+
+  const playbackUrl = cloudinary.url(publicId, {
+    resource_type: "video",
+    type: "authenticated",
+    ...(Number.isFinite(Number(resource.version)) ? { version: Number(resource.version) } : {}),
+    format,
+    secure: true,
+    sign_url: true,
+  });
+  return { originalUrl, playbackUrl, format, width: validWidth, height: validHeight, durationSeconds };
+};
+
 export const privateDownloadUrl = (publicId: string, format: string, resourceType: CloudinaryResourceType) => {
   getCloudinaryConfig();
   return cloudinary.utils.private_download_url(publicId, format, {
