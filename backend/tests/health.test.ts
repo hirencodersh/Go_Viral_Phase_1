@@ -50,7 +50,7 @@ describe("Health API", () => {
         .token
     ).toBeDefined();
     expect(response.body.components.schemas.ForgotPasswordRequest.required).toEqual([
-      "email",
+      "identifier",
     ]);
     expect(
       response.body.paths["/api/auth/forgot-password"].post.responses["429"]

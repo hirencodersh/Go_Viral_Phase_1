@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { User } from "../models/User";
+import { Profile } from "../models/Profile";
 import { AppError } from "../utils/AppError";
 import {
   emailService,
@@ -43,8 +44,15 @@ const buildResetEmailHtml = (resetUrl: string): string => `
 </html>`.trim();
 
 export const passwordResetService = {
-  async requestReset(email: string): Promise<boolean> {
-    const user = await User.findOne({ email }).select("_id email");
+  async requestReset(identifier: string): Promise<boolean> {
+    const normalizedIdentifier = identifier.trim().toLowerCase();
+    const user = normalizedIdentifier.includes("@")
+      ? await User.findOne({ email: normalizedIdentifier }).select("_id email")
+      : await (async () => {
+          const profile = await Profile.findOne({ username: normalizedIdentifier }).select("user");
+          if (!profile) return null;
+          return User.findById(profile.user).select("_id email");
+        })();
     if (!user) return false;
 
     try {

@@ -7,6 +7,7 @@ import { postsApi, type Post } from "../posts.api";
 import { PostHeatButton } from "./PostHeatButton";
 import { PostImageCarousel } from "./PostImageCarousel";
 import { EditPostModal } from "./EditPostModal";
+import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
 
 const CAPTION_PREVIEW_LENGTH = 240;
 
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) {
+  useBodyScrollLock();
   const { user } = useAuth();
   const canManagePost = user?.id === post.author.id;
   const [isEditOpen, setIsEditOpen] = useState(false);

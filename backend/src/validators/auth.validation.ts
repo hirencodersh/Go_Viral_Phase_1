@@ -70,7 +70,7 @@ export const loginSchema = z
   .object({
     identifier: loginIdentifierSchema.optional(),
     // Accept the previous email property for clients that have not updated.
-    email: loginIdentifierSchema.optional(),
+    email: emailSchema.optional(),
     password: passwordSchema,
     rememberMe: z.boolean().default(false),
   })
@@ -84,9 +84,17 @@ export const loginSchema = z
     rememberMe: input.rememberMe,
   }));
 
-export const forgotPasswordSchema = z.object({
-  email: emailSchema,
-});
+export const forgotPasswordSchema = z
+  .object({
+    identifier: loginIdentifierSchema.optional(),
+    // Keep accepting the prior email property for existing clients.
+    email: loginIdentifierSchema.optional(),
+  })
+  .refine((input) => Boolean(input.identifier || input.email), {
+    path: ["identifier"],
+    message: "Enter a username or email address",
+  })
+  .transform((input) => ({ identifier: input.identifier || input.email || "" }));
 
 export const verifyEmailSchema = z.object({
   email: emailSchema,

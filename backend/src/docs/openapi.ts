@@ -216,13 +216,13 @@
         tags: ["Authentication"],
         summary: "Request a password reset email",
         description:
-          "Requests a short-lived reset link. Returns 404 when the email address is not registered. Individual message delivery failures are logged without exposing provider details.",
+          "Requests a short-lived reset link using a username or email address. Returns 404 when no matching account is registered. Individual message delivery failures are logged without exposing provider details.",
         requestBody: {
           required: true,
           content: {
             "application/json": {
               schema: { $ref: "#/components/schemas/ForgotPasswordRequest" },
-              example: { email: "taylor@example.com" },
+              example: { identifier: "taylor.sample" },
             },
           },
         },
@@ -237,7 +237,7 @@
           },
           "400": { $ref: "#/components/responses/ValidationError" },
           "404": {
-            description: "No account is registered for this email address",
+            description: "No account is registered for this username or email address",
             content: {
               "application/json": {
                 schema: { $ref: "#/components/schemas/ErrorResponse" },
@@ -1064,9 +1064,9 @@
       },
       ForgotPasswordRequest: {
         type: "object",
-        required: ["email"],
+        required: ["identifier"],
         properties: {
-          email: { type: "string", format: "email", maxLength: 254 },
+          identifier: { type: "string", description: "Registered username or email address", maxLength: 254 },
         },
       },
       ResetPasswordRequest: {

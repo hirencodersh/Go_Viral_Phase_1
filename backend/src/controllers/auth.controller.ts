@@ -70,7 +70,7 @@ export const login = asyncHandler(async (req, res) => {
 });
 
 export const forgotPassword = asyncHandler(async (req, res) => {
-  const accountFound = await passwordResetService.requestReset(req.body.email);
+  const accountFound = await passwordResetService.requestReset(req.body.identifier);
   if (!accountFound) {
     res.status(404).json({
       success: false,
@@ -82,7 +82,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   res.status(202).json({
     success: true,
     message:
-      "If an account exists for this email, reset instructions will be sent if email delivery is available.",
+      "If an account exists for this username or email, reset instructions will be sent if email delivery is available.",
     data: null,
   });
 });

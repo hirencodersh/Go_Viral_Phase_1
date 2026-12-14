@@ -116,7 +116,8 @@ describe.each(emailValidationFlows)("$name email validation", ({ schema, input }
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.email).toBe("taylor@example.com");
+      const parsed = result.data as { email?: string; identifier?: string };
+      expect(parsed.email ?? parsed.identifier).toBe("taylor@example.com");
     }
   });
 

@@ -168,11 +168,31 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
   if (aspectRatio < 9 / 16 || aspectRatio > 1.91) throw new Error(VIDEO_RATIO_ERROR);
   const videoPath = path.join(directory, "processed.mp4");
   const posterPath = path.join(directory, "poster.jpg");
+  let cropFilter = "";
+  if (post.crop) {
+    const { x, y, width, height, aspectRatio: cropAspect } = post.crop;
+    if (![1, 4 / 5, 1.91].some((allowed) => Math.abs(allowed - cropAspect) < 0.015)) {
+      throw new Error("Choose a supported video crop ratio: 1:1, 4:5, or 1.91:1");
+    }
+    if (
+      ![x, y, width, height].every(Number.isFinite) ||
+      x < 0 || y < 0 || width < 2 || height < 2 ||
+      x + width > displayWidth + 1 || y + height > displayHeight + 1 ||
+      Math.abs(width / height - cropAspect) > 0.04
+    ) {
+      throw new Error("The selected video crop is invalid. Please adjust the crop and try again.");
+    }
+    const cropWidth = Math.max(2, Math.floor(width / 2) * 2);
+    const cropHeight = Math.max(2, Math.floor(height / 2) * 2);
+    const cropX = Math.max(0, Math.floor(x / 2) * 2);
+    const cropY = Math.max(0, Math.floor(y / 2) * 2);
+    cropFilter = `crop=${cropWidth}:${cropHeight}:${cropX}:${cropY},`;
+  }
   // Prioritize encoding speed for 1440p/4K originals after they are downscaled
   // to 1080p. This can produce somewhat larger output files than veryfast.
   const encodingPreset = Math.max(displayWidth, displayHeight) > 1920 ? "ultrafast" : "veryfast";
   console.info(`Media job ${post.id}: encoding video (${Math.round(duration)}s, ${displayWidth}x${displayHeight}, ${encodingPreset})`);
-  await runMediaCommand(ffmpegExecutable, ["-y", "-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-filter_threads", "2", "-vf", "scale='min(1080,iw)':-2,fps=30", "-c:v", "libx264", "-threads", "2", "-preset", encodingPreset, "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", videoPath], { timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
+  await runMediaCommand(ffmpegExecutable, ["-y", "-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-filter_threads", "2", "-vf", `${cropFilter}scale='min(1080,iw)':-2,fps=30`, "-c:v", "libx264", "-threads", "2", "-preset", encodingPreset, "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", videoPath], { timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
   console.info(`Media job ${post.id}: video encoding completed; creating poster`);
   const posterAt = duration <= 1 ? Math.min(0.1, duration / 2) : 1;
   await runMediaCommand(ffmpegExecutable, ["-y", "-ss", posterAt.toFixed(3), "-i", videoPath, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });

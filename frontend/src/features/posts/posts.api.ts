@@ -78,73 +78,6 @@ export interface CropInstruction {
   aspectRatio: number;
 }
 
-export class PostProcessingError extends Error {
-  readonly postId: string;
-  constructor(postId: string, message: string) {
-    super(message);
-    this.name = "PostProcessingError";
-    this.postId = postId;
-  }
-}
-
-export class PostProcessingTimeoutError extends Error {
-  readonly postId: string;
-  readonly processingStatus: string;
-  constructor(postId: string, processingStatus: string) {
-    super("Upload accepted. Your media is still processing in the background. Check again later; don’t upload it again.");
-    this.name = "PostProcessingTimeoutError";
-    this.postId = postId;
-    this.processingStatus = processingStatus;
-  }
-}
-
-// Stop automatic polling promptly for long-running media jobs and let the user
-// check again without re-enqueueing the post.
-const PROCESSING_WAIT_TIMEOUT_MS = 90 * 1000;
-const QUEUE_START_TIMEOUT_MS = 45 * 1000;
-
-async function getCompletedPostOrThrow(postId: string): Promise<Post> {
-  const status = await apiClient.get<ApiEnvelope<{ processingStatus: string; processingError: string | null }>>(
-    `/posts/${encodeURIComponent(postId)}/processing`,
-    { timeout: 15_000, headers: { "Cache-Control": "no-store" } }
-  );
-  const processingStatus = status.data.data.processingStatus;
-  if (processingStatus === "READY") {
-    const post = await apiClient.get<ApiEnvelope<Post>>(`/posts/${encodeURIComponent(postId)}`);
-    return post.data.data;
-  }
-  if (processingStatus === "FAILED") {
-    throw new PostProcessingError(postId, status.data.data.processingError || "Media processing failed. Retry when ready.");
-  }
-  throw new PostProcessingTimeoutError(postId, processingStatus);
-}
-
-async function waitForPost(postId: string): Promise<Post> {
-  const deadline = Date.now() + PROCESSING_WAIT_TIMEOUT_MS;
-  const initialTime = Date.now();
-  // Video uploads and encoding are asynchronous; check less often so a long
-  // encode does not create a steady stream of status requests.
-  let delayMs = 10_000;
-  let lastProcessingStatus = "UPLOADING";
-
-  while (Date.now() < deadline) {
-    try {
-      return await getCompletedPostOrThrow(postId);
-    } catch (error) {
-      if (error instanceof PostProcessingError) throw error;
-      if (!(error instanceof PostProcessingTimeoutError)) throw error;
-      lastProcessingStatus = error.processingStatus;
-    }
-    if (lastProcessingStatus === "UPLOADING" && Date.now() - initialTime >= QUEUE_START_TIMEOUT_MS) {
-      throw new PostProcessingTimeoutError(postId, lastProcessingStatus);
-    }
-    await new Promise((resolve) => window.setTimeout(resolve, Math.min(delayMs, deadline - Date.now())));
-    delayMs = Math.min(30_000, delayMs * 2);
-  }
-
-  throw new PostProcessingTimeoutError(postId, lastProcessingStatus);
-}
-
 export const postsApi = {
   async getFeed(signal?: AbortSignal): Promise<Post[]> {
     const response = await apiClient.get<ApiEnvelope<Post[]>>("/posts", {
@@ -203,7 +136,7 @@ export const postsApi = {
     ));
     const uploaded = uploadedItems[0];
 
-    const response = await apiClient.post<ApiEnvelope<Post | { post: Post; processingStatus: string }>>(
+    const response = await apiClient.post<ApiEnvelope<Post | { post: Post; processingStatus?: string } | { id: string; processingStatus: string; status: string }>>(
       "/posts",
       {
         ...(files.length === 1 ? uploaded : {}),
@@ -221,22 +154,11 @@ export const postsApi = {
       }
     );
     const result = response.data.data;
-    if ("post" in result) {
-      if (result.post.mediaType === "video" && result.post.processingStatus !== "READY") {
-        return waitForPost(result.post.id);
-      }
-      return result.post;
+    const post = "post" in result ? result.post : result;
+    if (!("author" in post) || !post.author || !post.id) {
+      throw new Error("The server accepted the upload but did not return the post details. Please refresh your profile.");
     }
-    return waitForPost(result.id);
-  },
-
-  async retryProcessing(postId: string): Promise<Post> {
-    await apiClient.post(`/posts/${encodeURIComponent(postId)}/retry`);
-    return waitForPost(postId);
-  },
-
-  async checkProcessing(postId: string): Promise<Post> {
-    return getCompletedPostOrThrow(postId);
+    return post;
   },
 
   async updatePost(

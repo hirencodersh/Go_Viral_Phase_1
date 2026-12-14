@@ -425,9 +425,10 @@ export const postService = {
     if (!/^[a-f\d]{24}$/i.test(authorId)) {
       throw new AppError(400, "Invalid user ID");
     }
+    const isOwnProfile = authorId === viewerId;
     const posts = await Post.find({
       author: new Types.ObjectId(authorId),
-      status: "active",
+      status: isOwnProfile ? { $in: ["active", "processing"] } : "active",
     })
       .sort({ createdAt: -1, _id: -1 })
       .populate<{ author: PopulatedAuthor | null }>(authorPopulation);

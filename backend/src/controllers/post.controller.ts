@@ -102,9 +102,6 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
   const parsed = createPostSchema.safeParse(req.body);
   if (!parsed.success) throw parsed.error;
 
-  if (parsed.data.mediaType === "video" && parsed.data.crop) {
-    throw new AppError(400, "Video uploads do not support cropping");
-  }
   let mediaUrl: string;
   let videoMetadata: Awaited<ReturnType<typeof verifyUploadedVideo>> | undefined;
   let originalPublicId: string | undefined;
@@ -142,6 +139,13 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     videoMetadata = parsed.data.mediaType === "video"
       ? await verifyUploadedVideo(req.auth.userId, parsed.data.mediaPublicId, parsed.data.mediaUrl)
       : undefined;
+    if (videoMetadata?.width && videoMetadata.height) {
+      const sourceAspectRatio = videoMetadata.width / videoMetadata.height;
+      if (sourceAspectRatio < 9 / 16 || sourceAspectRatio > 1.91) {
+        await destroyUploadedAsset(originalPublicId, "video", "authenticated");
+        throw new AppError(400, "Please upload a video between landscape 1.91:1 and vertical 9:16");
+      }
+    }
     mediaUrl = videoMetadata?.playbackUrl || await verifyUploadedAsset(
       req.auth.userId,
       cloudinaryPurpose[parsed.data.mediaType],
@@ -194,7 +198,14 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     message: processingStatus === "FAILED"
       ? "Media uploaded but processing could not start"
       : "Media uploaded; processing has started",
-    data: { id: post.id, processingStatus, status: "processing" },
+    data: {
+      post: postForResponse({
+        ...post,
+        processingStatus,
+        ...(processingStatus === "FAILED" ? { processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE } : {}),
+      }, req),
+      processingStatus,
+    },
   });
 });
 

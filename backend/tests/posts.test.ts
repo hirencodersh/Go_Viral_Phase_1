@@ -277,7 +277,16 @@ describe("Posts API", () => {
     expect(response.body).toMatchObject({
       success: true,
       message: "Media uploaded; processing has started",
-      data: { id: "607f1f77bcf86cd799439012", processingStatus: "VALIDATING", status: "processing" },
+      data: {
+        post: {
+          id: "607f1f77bcf86cd799439012",
+          mediaUrl,
+          mediaType: "image",
+          status: "processing",
+          author: { id: authorId },
+        },
+        processingStatus: "VALIDATING",
+      },
     });
     expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
       authorId,

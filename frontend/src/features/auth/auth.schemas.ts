@@ -77,7 +77,7 @@ export const loginSchema = z.object({
 });
 
 export const forgotPasswordSchema = z.object({
-  email: emailSchema,
+  identifier: loginIdentifierSchema,
 });
 
 export const verifyEmailSchema = z.object({

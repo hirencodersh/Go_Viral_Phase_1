@@ -21,9 +21,9 @@ export function ForgotPasswordPage() {
     formState: { errors, isSubmitting },
   } = useForm<ForgotPasswordFormValues>({
     resolver: zodResolver(forgotPasswordSchema),
-    defaultValues: { email: "" },
+    defaultValues: { identifier: "" },
   });
-  const emailField = register("email");
+  const identifierField = register("identifier");
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
@@ -54,7 +54,7 @@ export function ForgotPasswordPage() {
         <span className="eyebrow">Account help</span>
         <h2>Forgot your password?</h2>
         <p className="auth-subtitle">
-          Enter your email address and we’ll send you a link to reset your password.
+          Enter your username or email address and we’ll send a reset link to the email on your account.
         </p>
         {submitError && (
           <div className="form-alert" role="alert">
@@ -63,17 +63,17 @@ export function ForgotPasswordPage() {
         )}
         <form className="auth-form" onSubmit={onSubmit} noValidate>
           <TextInput
-            label="Email address"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
+            label="Username or Email address"
+            type="text"
+            autoComplete="username"
+            placeholder="Username or you@example.com"
             maxLength={254}
-            {...emailField}
+            {...identifierField}
             onBlur={(event) => {
-              void emailField.onBlur(event);
-              void trigger("email");
+              void identifierField.onBlur(event);
+              void trigger("identifier");
             }}
-            error={errors.email?.message}
+            error={errors.identifier?.message}
           />
           <button
             className="button button-primary button-full"

@@ -7,11 +7,10 @@ import {
   postsApi,
   type Post,
   type CropInstruction,
-  PostProcessingError,
-  PostProcessingTimeoutError,
 } from "../posts.api";
 import { getPostMediaError, getPostMediaType, POST_MEDIA_ACCEPT } from "../postMedia";
 import { getApiErrorMessage } from "../../auth/auth.api";
+import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
 
 interface Props {
   onClose: () => void;
@@ -23,15 +22,15 @@ interface ImageCropState {
   position: { x: number; y: number };
   zoom: number;
   area: Area | null;
-  dimensions: { width: number; height: number } | null;
 }
+
+const VIDEO_RATIO_ERROR = "Please upload a video between landscape 1.91:1 and vertical 9:16";
 
 const defaultImageCropState = (): ImageCropState => ({
   aspect: 4 / 5,
   position: { x: 0, y: 0 },
   zoom: 1,
   area: null,
-  dimensions: null,
 });
 
 export function CreatePostModal({ onClose, onCreated }: Props) {
@@ -42,6 +41,12 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [videoPreviewAspectRatio, setVideoPreviewAspectRatio] = useState(16 / 9);
   const [videoPreviewError, setVideoPreviewError] = useState(false);
   const [videoPreviewMode, setVideoPreviewMode] = useState<"feed" | "profile-grid">("feed");
+  const [videoSourceDimensions, setVideoSourceDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [videoCropMediaDimensions, setVideoCropMediaDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [videoCropAspect, setVideoCropAspect] = useState(4 / 5);
+  const [videoCropPosition, setVideoCropPosition] = useState({ x: 0, y: 0 });
+  const [videoCropZoom, setVideoCropZoom] = useState(1);
+  const [videoCropArea, setVideoCropArea] = useState<Area | null>(null);
   const [caption, setCaption] = useState("");
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
@@ -52,12 +57,8 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [cropPosition, setCropPosition] = useState({ x: 0, y: 0 });
   const [cropZoom, setCropZoom] = useState(1);
   const [cropArea, setCropArea] = useState<Area | null>(null);
-  const [sourceDimensions, setSourceDimensions] = useState<{ width: number; height: number } | null>(null);
   const [multiImageCrops, setMultiImageCrops] = useState<ImageCropState[]>([]);
   const [imagePreviewMode, setImagePreviewMode] = useState<"feed" | "profile-grid">("feed");
-  const [failedPostId, setFailedPostId] = useState<string | null>(null);
-  const [pendingPostId, setPendingPostId] = useState<string | null>(null);
-  const [pendingProcessingStatus, setPendingProcessingStatus] = useState<string | null>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const mediaKind = mediaFiles[0] ? getPostMediaType(mediaFiles[0]) : null;
   const isMultiImage = mediaKind === "image" && mediaFiles.length > 1;
@@ -67,8 +68,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const activeCropAspect = isMultiImage ? activeMultiCrop.aspect : cropAspect;
   const activeCropPosition = isMultiImage ? activeMultiCrop.position : cropPosition;
   const activeCropZoom = isMultiImage ? activeMultiCrop.zoom : cropZoom;
-  const activeCropArea = isMultiImage ? activeMultiCrop.area : cropArea;
-  const activeSourceDimensions = isMultiImage ? activeMultiCrop.dimensions : sourceDimensions;
   const captionInputRef = useRef<HTMLTextAreaElement>(null);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
   const detectedHashtags = Array.from(
@@ -80,9 +79,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     }
     return tags;
   }, []);
-  const cropPreviewPosition = activeSourceDimensions && activeCropArea
-    ? `${Math.max(0, Math.min(100, (activeCropArea.x / Math.max(1, activeSourceDimensions.width - activeCropArea.width)) * 100))}% ${Math.max(0, Math.min(100, (activeCropArea.y / Math.max(1, activeSourceDimensions.height - activeCropArea.height)) * 100))}%`
-    : "50% 50%";
+  useBodyScrollLock();
 
   const updateActiveMultiCrop = (update: Partial<ImageCropState>) => {
     setMultiImageCrops((current) => current.map((crop, index) =>
@@ -100,13 +97,9 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setCropArea(null);
   };
 
-  const discardFailedPost = useCallback(() => {
-    if (failedPostId) void postsApi.deletePost(failedPostId).catch(() => undefined);
-  }, [failedPostId]);
   const closeModal = useCallback(() => {
-    discardFailedPost();
     onClose();
-  }, [discardFailedPost, onClose]);
+  }, [onClose]);
 
   useEffect(() => {
     return () => previewUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -128,9 +121,16 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     const captureFrame = () => {
       if (captured || !video.videoWidth || !video.videoHeight) return;
       captured = true;
+      const sourceAspectRatio = video.videoWidth / video.videoHeight;
+      if (sourceAspectRatio < 9 / 16 || sourceAspectRatio > 1.91) {
+        setMediaError(VIDEO_RATIO_ERROR);
+      } else {
+        setMediaError((current) => current === VIDEO_RATIO_ERROR ? null : current);
+      }
       const canvas = document.createElement("canvas");
       const scale = Math.min(1, 480 / video.videoWidth);
       setVideoPreviewAspectRatio(video.videoWidth / video.videoHeight);
+      setVideoSourceDimensions({ width: video.videoWidth, height: video.videoHeight });
       canvas.width = Math.round(video.videoWidth * scale);
       canvas.height = Math.round(video.videoHeight * scale);
       const context = canvas.getContext("2d");
@@ -143,6 +143,15 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       }, "image/jpeg", 0.82);
     };
     const seekToPreviewFrame = () => {
+      if (video.videoWidth && video.videoHeight) {
+        const sourceAspectRatio = video.videoWidth / video.videoHeight;
+        setVideoSourceDimensions({ width: video.videoWidth, height: video.videoHeight });
+        if (sourceAspectRatio < 9 / 16 || sourceAspectRatio > 1.91) {
+          setMediaError(VIDEO_RATIO_ERROR);
+        } else {
+          setMediaError((current) => current === VIDEO_RATIO_ERROR ? null : current);
+        }
+      }
       if (Number.isFinite(video.duration) && video.duration > 0.2) {
         video.addEventListener("seeked", captureFrame, { once: true });
         try {
@@ -179,7 +188,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     const selectedFiles = Array.from(event.target.files ?? []);
     setMediaError(null);
     if (selectedFiles.length === 0) {
-      discardFailedPost();
       setMediaFiles([]);
       setPreviewUrls([]);
       setMultiImageCrops([]);
@@ -197,7 +205,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       event.target.value = "";
       return;
     }
-    discardFailedPost();
     setMediaFiles(selectedFiles);
     setPreviewUrls(selectedFiles.map((file) => URL.createObjectURL(file)));
     setMultiImageCrops(selectedFiles.map(() => defaultImageCropState()));
@@ -206,14 +213,16 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setVideoPreviewMode("feed");
     setVideoPreviewAspectRatio(16 / 9);
     setVideoPreviewError(false);
+    setVideoSourceDimensions(null);
+    setVideoCropMediaDimensions(null);
+    setVideoCropAspect(4 / 5);
+    setVideoCropPosition({ x: 0, y: 0 });
+    setVideoCropZoom(1);
+    setVideoCropArea(null);
     setCropAspect(4 / 5);
     setCropPosition({ x: 0, y: 0 });
     setCropZoom(1);
     setCropArea(null);
-    setSourceDimensions(null);
-    setFailedPostId(null);
-    setPendingPostId(null);
-    setPendingProcessingStatus(null);
   };
 
   const handleReplaceImage = (event: ChangeEvent<HTMLInputElement>) => {
@@ -245,7 +254,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setCropPosition({ x: 0, y: 0 });
     setCropZoom(1);
     setCropArea(null);
-    setSourceDimensions(null);
     setImagePreviewMode("feed");
   };
 
@@ -288,7 +296,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     event.preventDefault();
     setError(null);
 
-    const nextMediaError = mediaFiles.length ? null : "Choose a photo or video to upload.";
+    const nextMediaError = mediaFiles.length ? mediaError : "Choose a photo or video to upload.";
     const nextCaptionError = !caption.trim()
       ? null
       : caption.length > POST_CAPTION_MAX_LENGTH
@@ -297,7 +305,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setMediaError(nextMediaError);
     setCaptionError(nextCaptionError);
 
-    if (mediaFiles.length === 0 || nextCaptionError) return;
+    if (mediaFiles.length === 0 || nextMediaError || nextCaptionError) return;
     setIsSubmitting(true);
     setUploadProgress(0);
     try {
@@ -312,6 +320,12 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             width: cropArea.width,
             height: cropArea.height,
             aspectRatio: cropAspect,
+          } satisfies CropInstruction : mediaKind === "video" && videoCropArea && !videoPreviewError ? {
+            x: videoCropArea.x * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.width / videoCropMediaDimensions.width : 1),
+            y: videoCropArea.y * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.height / videoCropMediaDimensions.height : 1),
+            width: videoCropArea.width * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.width / videoCropMediaDimensions.width : 1),
+            height: videoCropArea.height * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.height / videoCropMediaDimensions.height : 1),
+            aspectRatio: videoCropAspect,
           } satisfies CropInstruction : undefined,
           mediaCrops: isMultiImage ? multiImageCrops.map((crop) => crop.area ? {
             x: crop.area.x,
@@ -326,64 +340,6 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       onCreated(post);
       onClose();
     } catch (caught) {
-      if (caught instanceof PostProcessingError) {
-        setFailedPostId(caught.postId);
-        setPendingPostId(null);
-        setPendingProcessingStatus(null);
-      }
-      if (caught instanceof PostProcessingTimeoutError) {
-        setPendingPostId(caught.postId);
-        setPendingProcessingStatus(caught.processingStatus);
-        setFailedPostId(null);
-      }
-      setError(getApiErrorMessage(caught));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const retryProcessing = async (postId = failedPostId) => {
-    if (!postId || isSubmitting) return;
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      const post = await postsApi.retryProcessing(postId);
-      onCreated(post);
-      onClose();
-    } catch (caught) {
-      if (caught instanceof PostProcessingError) {
-        setFailedPostId(caught.postId);
-        setPendingPostId(null);
-        setPendingProcessingStatus(null);
-      }
-      if (caught instanceof PostProcessingTimeoutError) {
-        setPendingPostId(caught.postId);
-        setPendingProcessingStatus(caught.processingStatus);
-        setFailedPostId(null);
-      }
-      setError(getApiErrorMessage(caught));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const checkProcessing = async () => {
-    if (!pendingPostId || isSubmitting) return;
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      const post = await postsApi.checkProcessing(pendingPostId);
-      onCreated(post);
-      onClose();
-    } catch (caught) {
-      if (caught instanceof PostProcessingError) {
-        setFailedPostId(caught.postId);
-        setPendingPostId(null);
-        setPendingProcessingStatus(null);
-      } else if (caught instanceof PostProcessingTimeoutError) {
-        setPendingPostId(caught.postId);
-        setPendingProcessingStatus(caught.processingStatus);
-      }
       setError(getApiErrorMessage(caught));
     } finally {
       setIsSubmitting(false);
@@ -457,35 +413,73 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           {previewUrl && media && (
             mediaKind === "video" ? (
               <div className="create-post-video-upload-preview">
-                <div className="post-card-media">
-                  <div
-                    className={`video-preview-display${videoPreviewMode === "profile-grid" ? " profile-grid" : ""}`}
-                    style={{
-                      aspectRatio: videoPreviewMode === "profile-grid" ? "3 / 4" : videoPreviewAspectRatio,
-                      width: videoPreviewMode === "profile-grid"
-                        ? undefined
-                        : `min(100%, ${Math.min(500, Math.max(236, 420 * videoPreviewAspectRatio))}px)`,
-                    }}
-                  >
-                    {videoPreviewError ? (
-                      <div className="upload-video-preview-fallback">
-                        {videoPreviewPoster && <img src={videoPreviewPoster} alt="Video preview frame" />}
-                        <span role="status">This codec can’t preview in your browser. It will be converted for playback after upload.</span>
-                      </div>
-                    ) : (
-                      <video
-                        className="upload-video-preview"
-                        src={previewUrl}
-                        poster={videoPreviewPoster || undefined}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        onError={() => setVideoPreviewError(true)}
-                        onCanPlay={() => setVideoPreviewError(false)}
-                        aria-label={videoPreviewMode === "profile-grid" ? "Profile grid video preview" : "Feed video preview"}
-                      />
-                    )}
+                <div className="post-crop-editor">
+                  <div className="post-crop-ratios" role="group" aria-label="Video crop ratio">
+                    {([{ label: "1:1", ratio: 1 }, { label: "4:5", ratio: 4 / 5 }, { label: "1.91:1", ratio: 1.91 }]).map((option) => (
+                      <button
+                        key={option.label}
+                        className={videoCropAspect === option.ratio ? "selected" : ""}
+                        type="button"
+                        aria-pressed={videoCropAspect === option.ratio}
+                        onClick={() => {
+                          setVideoCropAspect(option.ratio);
+                          setVideoCropPosition({ x: 0, y: 0 });
+                          setVideoCropZoom(1);
+                          setVideoCropArea(null);
+                        }}
+                      >
+                        {option.label}{option.ratio === 4 / 5 ? " · Default" : ""}
+                      </button>
+                    ))}
                   </div>
+                  <div className="post-crop-live-model" aria-live="polite">
+                    <span className="field-label">{videoPreviewMode === "feed" ? "Feed video preview" : "Profile grid video preview"}</span>
+                    <div
+                      className={`post-crop-stage video-crop-stage${videoPreviewMode === "profile-grid" ? " post-crop-stage-grid" : ""}`}
+                      style={{
+                        aspectRatio: videoPreviewMode === "profile-grid" ? "3 / 4" : videoCropAspect,
+                        width: videoPreviewMode === "profile-grid"
+                          ? "min(100%, 315px, calc(54dvh * 0.75))"
+                          : `min(100%, 500px, calc(54dvh * ${videoCropAspect}))`,
+                      }}
+                    >
+                      {videoPreviewError && !videoPreviewPoster ? (
+                        <div className="upload-video-preview-fallback" role="status">
+                          This codec can’t preview in your browser. It will be converted for playback after upload.
+                        </div>
+                      ) : (
+                        <Cropper
+                          {...(videoPreviewError ? { image: videoPreviewPoster } : { video: previewUrl })}
+                          crop={videoCropPosition}
+                          zoom={videoCropZoom}
+                          aspect={videoPreviewMode === "profile-grid" ? 3 / 4 : videoCropAspect}
+                          mediaProps={videoPreviewError ? {} : {
+                            controls: true,
+                            playsInline: true,
+                            muted: true,
+                            preload: "metadata",
+                            poster: videoPreviewPoster || undefined,
+                            onError: () => setVideoPreviewError(true),
+                            onCanPlay: () => setVideoPreviewError(false),
+                          }}
+                          onCropChange={(position) => {
+                            setVideoCropPosition(position);
+                          }}
+                          onZoomChange={(zoom) => {
+                            setVideoCropZoom(zoom);
+                          }}
+                          onCropComplete={(_, area) => {
+                            if (!videoPreviewError && videoPreviewMode === "feed") setVideoCropArea(area);
+                          }}
+                          onMediaLoaded={(size) => setVideoCropMediaDimensions({ width: size.naturalWidth, height: size.naturalHeight })}
+                          restrictPosition
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <label className="post-crop-zoom">
+                    Zoom <input type="range" min={1} max={3} step={0.01} value={videoCropZoom} onChange={(event) => setVideoCropZoom(Number(event.target.value))} />
+                  </label>
                 </div>
                 <div className="post-crop-previews" role="group" aria-label="Choose video preview">
                   {([
@@ -506,7 +500,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
                         style={{ aspectRatio: preview.mode === "profile-grid" ? "3 / 4" : String(videoPreviewAspectRatio) }}
                       >
                         {videoPreviewPoster ? (
-                          <img src={videoPreviewPoster} alt="" />
+                          <img src={videoPreviewPoster} alt="" style={{ transform: `scale(${videoCropZoom})` }} />
                         ) : (
                           <span className="video-preview-placeholder" aria-hidden="true">▶</span>
                         )}
@@ -527,31 +521,42 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
                 </div>
                 <div className="post-crop-live-model" aria-live="polite">
                   <span className="field-label">{imagePreviewMode === "feed" ? "Feed preview" : "Profile grid preview"}{isMultiImage ? ` · Image ${activeMediaIndex + 1} of ${mediaFiles.length}` : ""}</span>
-                  {imagePreviewMode === "feed" ? (
-                    <div className="post-crop-stage" style={{ aspectRatio: `${activeCropAspect}` }}>
-                      <Cropper
-                        image={previewUrl}
-                        crop={activeCropPosition}
-                        zoom={activeCropZoom}
-                        aspect={activeCropAspect}
-                        onCropChange={(position) => isMultiImage ? updateActiveMultiCrop({ position }) : setCropPosition(position)}
-                        onZoomChange={(zoom) => isMultiImage ? updateActiveMultiCrop({ zoom }) : setCropZoom(zoom)}
-                        onCropComplete={(_, area) => isMultiImage ? updateActiveMultiCrop({ area }) : setCropArea(area)}
-                        onMediaLoaded={(size) => isMultiImage
-                          ? updateActiveMultiCrop({ dimensions: { width: size.naturalWidth, height: size.naturalHeight } })
-                          : setSourceDimensions({ width: size.naturalWidth, height: size.naturalHeight })}
-                        restrictPosition
-                      />
-                    </div>
-                  ) : (
-                    <div className="post-crop-grid-live" aria-label="3 by 4 profile grid crop">
-                      <img src={previewUrl} alt={`Profile grid preview for image ${activeMediaIndex + 1}`} style={{ objectPosition: cropPreviewPosition }} />
-                    </div>
-                  )}
+                  <div
+                    className={`post-crop-stage${imagePreviewMode === "profile-grid" ? " post-crop-stage-grid" : ""}`}
+                    style={{ aspectRatio: imagePreviewMode === "profile-grid" ? "3 / 4" : `${activeCropAspect}` }}
+                    aria-label={imagePreviewMode === "profile-grid" ? "3 by 4 profile grid crop" : "Feed image crop"}
+                  >
+                    <Cropper
+                      image={previewUrl}
+                      crop={activeCropPosition}
+                      zoom={activeCropZoom}
+                      aspect={imagePreviewMode === "profile-grid" ? 3 / 4 : activeCropAspect}
+                      onCropChange={(position) => {
+                        if (isMultiImage) updateActiveMultiCrop({ position, ...(imagePreviewMode === "profile-grid" ? { area: null } : {}) });
+                        else {
+                          setCropPosition(position);
+                          if (imagePreviewMode === "profile-grid") setCropArea(null);
+                        }
+                      }}
+                      onZoomChange={(zoom) => {
+                        if (isMultiImage) updateActiveMultiCrop({ zoom, ...(imagePreviewMode === "profile-grid" ? { area: null } : {}) });
+                        else {
+                          setCropZoom(zoom);
+                          if (imagePreviewMode === "profile-grid") setCropArea(null);
+                        }
+                      }}
+                      onCropComplete={(_, area) => {
+                        if (imagePreviewMode !== "feed") return;
+                        if (isMultiImage) updateActiveMultiCrop({ area });
+                        else setCropArea(area);
+                      }}
+                      restrictPosition
+                    />
+                  </div>
                 </div>
-                {imagePreviewMode === "feed" && (
-                  <label className="post-crop-zoom">Zoom <input type="range" min={1} max={3} step={0.01} value={activeCropZoom} onChange={(event) => isMultiImage ? updateActiveMultiCrop({ zoom: Number(event.target.value) }) : setCropZoom(Number(event.target.value))} /></label>
-                )}
+                <label className="post-crop-zoom">
+                  Zoom <input type="range" min={1} max={3} step={0.01} value={activeCropZoom} onChange={(event) => isMultiImage ? updateActiveMultiCrop({ zoom: Number(event.target.value) }) : setCropZoom(Number(event.target.value))} />
+                </label>
                 {isMultiImage && (
                   <>
                     <p className="multi-image-selection-summary" role="status">
@@ -590,7 +595,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
                     >
                       <span>{preview.label}</span>
                       <span className="post-crop-preview-image" style={{ aspectRatio: `${preview.ratio}` }}>
-                        <img src={previewUrl} alt="" style={{ objectPosition: cropPreviewPosition }} />
+                        <img src={previewUrl} alt="" />
                       </span>
                       <span className="post-crop-preview-detail">{preview.detail}</span>
                     </button>
@@ -674,10 +679,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           )}
 
           {error && (
-            <div
-              className={`form-alert${pendingPostId && error.includes("still processing") ? " form-alert-warning" : ""}`}
-              role={pendingPostId && error.includes("still processing") ? "status" : "alert"}
-            >
+            <div className="form-alert" role="alert">
               {error}
             </div>
           )}
@@ -704,30 +706,12 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             >
               Cancel
             </button>
-            {error && (
-              <button
-                className="button button-secondary"
-                type={failedPostId || pendingPostId ? "button" : "submit"}
-                disabled={isSubmitting || (!mediaFiles.length && !failedPostId && !pendingPostId)}
-                onClick={() => {
-                  if (failedPostId) void retryProcessing();
-                  else if (pendingPostId && pendingProcessingStatus === "UPLOADING") void retryProcessing(pendingPostId);
-                  else if (pendingPostId) void checkProcessing();
-                }}
-              >
-                {failedPostId || (pendingPostId && pendingProcessingStatus === "UPLOADING")
-                  ? "Retry processing"
-                  : pendingPostId
-                    ? "Check processing"
-                    : "Retry upload"}
-              </button>
-            )}
             <button
               className="button button-primary"
               type="submit"
-              disabled={isSubmitting || !mediaFiles.length || Boolean(failedPostId || pendingPostId) || (mediaKind === "image" && mediaFiles.length === 1 && !cropArea)}
+              disabled={isSubmitting || !mediaFiles.length || (mediaKind === "image" && mediaFiles.length === 1 && !cropArea) || (mediaKind === "video" && !videoPreviewError && !videoCropArea)}
             >
-              {isSubmitting ? (uploadProgress >= 100 ? (mediaKind === "video" ? "Publishing your video…" : "Processing your photos…") : "Uploading…") : "Publish post"}
+              {isSubmitting ? (uploadProgress >= 100 ? "Creating your post…" : "Uploading…") : "Publish post"}
             </button>
           </div>
         </form>
