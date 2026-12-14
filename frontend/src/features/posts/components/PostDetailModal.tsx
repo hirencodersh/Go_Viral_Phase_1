@@ -5,6 +5,7 @@ import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { postsApi, type Post } from "../posts.api";
 import { PostHeatButton } from "./PostHeatButton";
+import { PostImageCarousel } from "./PostImageCarousel";
 import { EditPostModal } from "./EditPostModal";
 
 const CAPTION_PREVIEW_LENGTH = 240;
@@ -116,7 +117,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
               aria-label="Post video with audio"
             />
           ) : (
-            <img src={post.mediaUrl} alt={post.caption || "Post media"} />
+            <PostImageCarousel post={post} />
           )}
         </div>
         {post.caption && (

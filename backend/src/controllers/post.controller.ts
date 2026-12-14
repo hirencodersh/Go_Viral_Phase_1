@@ -39,6 +39,11 @@ const postForResponse = (
 ) => ({
   ...post,
   mediaUrl: publicMediaUrl(post.mediaUrl, req),
+  mediaItems: post.mediaItems?.map((item) => ({
+    ...item,
+    mediaUrl: publicMediaUrl(item.mediaUrl, req),
+    profileGridUrl: item.profileGridUrl ? publicMediaUrl(item.profileGridUrl, req) : undefined,
+  })),
   profileGridUrl: post.profileGridUrl ? publicMediaUrl(post.profileGridUrl, req) : undefined,
   posterUrl: post.posterUrl ? publicMediaUrl(post.posterUrl, req) : undefined,
   author: {
@@ -100,15 +105,50 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
   if (parsed.data.mediaType === "video" && parsed.data.crop) {
     throw new AppError(400, "Video uploads do not support cropping");
   }
-  const videoMetadata = parsed.data.mediaType === "video"
-    ? await verifyUploadedVideo(req.auth.userId, parsed.data.mediaPublicId, parsed.data.mediaUrl)
-    : undefined;
-  const mediaUrl = videoMetadata?.playbackUrl || await verifyUploadedAsset(
-    req.auth.userId,
-    cloudinaryPurpose[parsed.data.mediaType],
-    parsed.data.mediaPublicId,
-    parsed.data.mediaUrl
-  );
+  let mediaUrl: string;
+  let videoMetadata: Awaited<ReturnType<typeof verifyUploadedVideo>> | undefined;
+  let originalPublicId: string | undefined;
+  let mediaItems: Array<{ mediaUrl: string; originalUrl: string; originalPublicId: string; crop?: NonNullable<typeof parsed.data.crop> }> | undefined;
+  const verifiedImageIds: string[] = [];
+
+  if (parsed.data.mediaItems?.length) {
+    mediaItems = [];
+    try {
+      for (const item of parsed.data.mediaItems) {
+        const verifiedUrl = await verifyUploadedAsset(
+          req.auth.userId,
+          "post-image",
+          item.mediaPublicId,
+          item.mediaUrl
+        );
+        verifiedImageIds.push(item.mediaPublicId);
+        mediaItems.push({
+          mediaUrl: verifiedUrl,
+          originalUrl: verifiedUrl,
+          originalPublicId: item.mediaPublicId,
+          ...(item.crop ? { crop: item.crop } : {}),
+        });
+      }
+    } catch (error) {
+      await Promise.all(verifiedImageIds.map((id) => destroyUploadedAsset(id, "image", "authenticated")));
+      throw error;
+    }
+    mediaUrl = mediaItems[0].mediaUrl;
+  } else {
+    if (!parsed.data.mediaUrl || !parsed.data.mediaPublicId) {
+      throw new AppError(400, "A media URL and public ID are required");
+    }
+    originalPublicId = parsed.data.mediaPublicId;
+    videoMetadata = parsed.data.mediaType === "video"
+      ? await verifyUploadedVideo(req.auth.userId, parsed.data.mediaPublicId, parsed.data.mediaUrl)
+      : undefined;
+    mediaUrl = videoMetadata?.playbackUrl || await verifyUploadedAsset(
+      req.auth.userId,
+      cloudinaryPurpose[parsed.data.mediaType],
+      parsed.data.mediaPublicId,
+      parsed.data.mediaUrl
+    );
+  }
   const clientIp = getClientIp(req);
   let post: Awaited<ReturnType<typeof postService.createPost>>;
   try {
@@ -116,9 +156,10 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
       authorId: req.auth.userId,
       mediaUrl,
       mediaType: parsed.data.mediaType,
+      ...(mediaItems ? { mediaItems } : {}),
       publishImmediately: parsed.data.mediaType === "video",
       ...(videoMetadata ? { videoMetadata } : {}),
-      originalPublicId: parsed.data.mediaPublicId,
+      ...(originalPublicId ? { originalPublicId } : {}),
       crop: parsed.data.crop,
       title: parsed.data.title,
       caption: parsed.data.caption,
@@ -131,11 +172,11 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     });
 
   } catch (error) {
-    await destroyUploadedAsset(
-      parsed.data.mediaPublicId,
-      parsed.data.mediaType,
-      "authenticated"
-    );
+    await Promise.all((mediaItems?.length
+      ? verifiedImageIds.map((id) => destroyUploadedAsset(id, "image", "authenticated"))
+      : originalPublicId
+        ? [destroyUploadedAsset(originalPublicId, parsed.data.mediaType, "authenticated")]
+        : []).map((cleanup) => Promise.resolve(cleanup)));
     throw error;
   }
   let processingStatus = "VALIDATING";
@@ -148,18 +189,11 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     });
     console.error("Could not enqueue post media:", error instanceof Error ? error.message : "Unknown queue error");
   }
-  if (parsed.data.mediaType === "video") {
-    const visiblePost = await postService.getPost(post.id, req.auth.userId);
-    res.status(201).json({
-      success: true,
-      message: processingStatus === "FAILED" ? "Video post published; optimization can be retried" : "Video post published; optimization continues in the background",
-      data: { post: postForResponse(visiblePost, req), processingStatus },
-    });
-    return;
-  }
   res.status(202).json({
     success: true,
-    message: processingStatus === "FAILED" ? "Media uploaded but processing could not start" : "Media uploaded; processing has started",
+    message: processingStatus === "FAILED"
+      ? "Media uploaded but processing could not start"
+      : "Media uploaded; processing has started",
     data: { id: post.id, processingStatus, status: "processing" },
   });
 });

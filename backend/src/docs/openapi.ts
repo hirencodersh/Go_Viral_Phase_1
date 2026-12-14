@@ -162,14 +162,14 @@
         tags: ["Authentication"],
         summary: "Log in",
         description:
-          "Verifies credentials, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 20 characters. Setting `rememberMe` to true extends the session to 30 days; otherwise it is a browser-session cookie.",
+          "Accepts a registered username or email address with the account password, returns a JWT access token, and sets the HttpOnly authentication cookie. Passwords must be 8 to 20 characters. Setting `rememberMe` to true extends the session to 30 days; otherwise it is a browser-session cookie.",
         requestBody: {
           required: true,
           content: {
             "application/json": {
               schema: { $ref: "#/components/schemas/LoginRequest" },
               example: {
-                email: "taylor@example.com",
+                identifier: "taylor.sample",
                 password: "Passw0rd!",
                 rememberMe: false,
               },
@@ -196,7 +196,14 @@
           "401": { $ref: "#/components/responses/UnauthorizedError" },
           "403": {
             description: "Age restriction or email verification required",
-            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+            content: { "application/json": {
+              schema: { $ref: "#/components/schemas/ErrorResponse" },
+              example: {
+                success: false,
+                message: "Email verification required. Verify your email before signing in.",
+                data: { email: "taylor@example.com" },
+              },
+            } },
           },
           "413": { $ref: "#/components/responses/PayloadTooLarge" },
           "429": { $ref: "#/components/responses/RateLimitError" },
@@ -209,7 +216,7 @@
         tags: ["Authentication"],
         summary: "Request a password reset email",
         description:
-          "Requests a short-lived reset link. A generic accepted response is returned for unknown email addresses and individual message delivery failures. A generic service-unavailable response is returned if the email service cannot be configured or authenticated before the account lookup.",
+          "Requests a short-lived reset link. Returns 404 when the email address is not registered. Individual message delivery failures are logged without exposing provider details.",
         requestBody: {
           required: true,
           content: {
@@ -229,6 +236,15 @@
             },
           },
           "400": { $ref: "#/components/responses/ValidationError" },
+          "404": {
+            description: "No account is registered for this email address",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ErrorResponse" },
+                example: { success: false, message: "Account not found", data: null },
+              },
+            },
+          },
           "429": { $ref: "#/components/responses/RateLimitError" },
           "503": { $ref: "#/components/responses/ServiceUnavailableError" },
           "500": { $ref: "#/components/responses/ServerError" },
@@ -531,15 +547,24 @@
             "application/json": {
               schema: {
                 type: "object",
-                required: [
-                  "mediaUrl",
-                  "mediaPublicId",
-                  "mediaType",
-                  "copyrightConfirmed",
-                ],
+                required: ["mediaType", "copyrightConfirmed"],
                 properties: {
                   mediaUrl: { type: "string", format: "uri" },
                   mediaPublicId: { type: "string" },
+                  mediaItems: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 5,
+                    description: "One to five uploaded image assets for a carousel post.",
+                    items: {
+                      type: "object",
+                      required: ["mediaUrl", "mediaPublicId"],
+                      properties: {
+                        mediaUrl: { type: "string", format: "uri" },
+                        mediaPublicId: { type: "string" },
+                      },
+                    },
+                  },
                   mediaType: { type: "string", enum: ["image", "video"] },
                   title: { type: "string", maxLength: 100 },
                   caption: { type: "string", maxLength: 2200 },
@@ -834,6 +859,23 @@
           isLiked: { type: "boolean" },
           mediaUrl: { type: "string", format: "uri" },
           mediaType: { type: "string", enum: ["image", "video"] },
+          mediaItems: {
+            type: "array",
+            maxItems: 5,
+            description: "Processed images in a carousel post, in upload order.",
+            items: {
+              type: "object",
+              required: ["mediaUrl"],
+              properties: {
+                mediaUrl: { type: "string", format: "uri" },
+                profileGridUrl: { type: "string", format: "uri" },
+                width: { type: "integer", minimum: 1 },
+                height: { type: "integer", minimum: 1 },
+                aspectRatio: { type: "number", exclusiveMinimum: 0 },
+                format: { type: "string" },
+              },
+            },
+          },
           profileGridUrl: { type: "string", format: "uri" },
           posterUrl: { type: "string", format: "uri" },
           width: { type: "integer", minimum: 1 },
@@ -998,9 +1040,14 @@
       },
       LoginRequest: {
         type: "object",
-        required: ["email", "password"],
+        required: ["identifier", "password"],
         properties: {
-          email: { type: "string", format: "email", maxLength: 254 },
+          identifier: {
+            type: "string",
+            maxLength: 254,
+            description: "A registered username or email address. The legacy email property is also accepted.",
+            example: "taylor.sample",
+          },
           password: {
             type: "string",
             minLength: 8,
@@ -1107,7 +1154,12 @@
         required: ["success", "message"],
         properties: {
           success: { type: "boolean", example: false },
-          message: { type: "string", example: "Invalid email or password" },
+          message: { type: "string", example: "Invalid username/email or password" },
+          data: {
+            type: "object",
+            description: "Optional contextual data for the client.",
+            properties: { email: { type: "string", format: "email" } },
+          },
         },
       },
       ValidationErrorResponse: {

@@ -23,9 +23,9 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: navigationState?.email ?? "", password: "", rememberMe: false },
+    defaultValues: { identifier: navigationState?.email ?? "", password: "", rememberMe: false },
   });
-  const emailField = register("email");
+  const identifierField = register("identifier");
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
@@ -42,7 +42,16 @@ export function LoginPage() {
         error.response?.status === 403 &&
         error.response.data?.message === "Email verification required. Verify your email before signing in."
       ) {
-        navigate("/verify-email", { replace: true, state: { email: values.email } });
+        const email = error.response.data?.data?.email;
+        if (typeof email === "string") {
+          navigate("/verify-email", { replace: true, state: { email } });
+          return;
+        }
+        if (values.identifier.includes("@")) {
+          navigate("/verify-email", { replace: true, state: { email: values.identifier } });
+          return;
+        }
+        setSubmitError("Email verification is required. Please sign in with your email address to continue.");
         return;
       }
       setSubmitError(getApiErrorMessage(error));
@@ -76,17 +85,17 @@ export function LoginPage() {
 
         <form className="auth-form" onSubmit={onSubmit} noValidate>
           <TextInput
-            label="Email address"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
+            label="Username or Email address"
+            type="text"
+            autoComplete="username"
+            placeholder="Username or Email address"
             maxLength={254}
-            {...emailField}
+            {...identifierField}
             onBlur={(event) => {
-              void emailField.onBlur(event);
-              void trigger("email");
+              void identifierField.onBlur(event);
+              void trigger("identifier");
             }}
-            error={errors.email?.message}
+            error={errors.identifier?.message}
           />
           <TextInput
             label="Password"

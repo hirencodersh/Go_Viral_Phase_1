@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { SUCCESS_TOAST_EVENT } from "../../services/successToast";
+import { ERROR_TOAST_EVENT, SUCCESS_TOAST_EVENT } from "../../services/successToast";
 
 interface Toast {
   id: number;
   message: string;
+  variant: "success" | "error";
 }
 
 const TOAST_DURATION_MS = 4000;
@@ -16,7 +17,7 @@ export function ToastViewport() {
 
   useEffect(() => {
     const activeTimers = timers.current;
-    const handleSuccessToast = (event: Event) => {
+    const handleToast = (event: Event) => {
       if (!(event instanceof CustomEvent) || typeof event.detail !== "string") {
         return;
       }
@@ -28,8 +29,9 @@ export function ToastViewport() {
 
       const id = nextId.current + 1;
       nextId.current = id;
+      const variant: Toast["variant"] = event.type === ERROR_TOAST_EVENT ? "error" : "success";
       setToasts((current) =>
-        [...current, { id, message }].slice(-MAX_VISIBLE_TOASTS)
+        [...current, { id, message, variant }].slice(-MAX_VISIBLE_TOASTS)
       );
 
       const timer = window.setTimeout(() => {
@@ -39,9 +41,11 @@ export function ToastViewport() {
       activeTimers.set(id, timer);
     };
 
-    window.addEventListener(SUCCESS_TOAST_EVENT, handleSuccessToast);
+    window.addEventListener(SUCCESS_TOAST_EVENT, handleToast);
+    window.addEventListener(ERROR_TOAST_EVENT, handleToast);
     return () => {
-      window.removeEventListener(SUCCESS_TOAST_EVENT, handleSuccessToast);
+      window.removeEventListener(SUCCESS_TOAST_EVENT, handleToast);
+      window.removeEventListener(ERROR_TOAST_EVENT, handleToast);
       activeTimers.forEach((timer) => window.clearTimeout(timer));
       activeTimers.clear();
     };
@@ -59,7 +63,7 @@ export function ToastViewport() {
   return (
     <div className="toast-viewport" aria-live="polite" aria-relevant="additions">
       {toasts.map((toast) => (
-        <div className="app-toast" key={toast.id} role="status">
+        <div className={`app-toast app-toast-${toast.variant}`} key={toast.id} role={toast.variant === "error" ? "alert" : "status"}>
           <span>{toast.message}</span>
           <button
             className="toast-dismiss"

@@ -31,7 +31,7 @@ export function ExplorePage() {
       .getExploreFeed(undefined, controller.signal)
       .then((page) => {
         if (active) {
-          setPosts(page.posts);
+          setPosts(page.posts.filter((post) => post.author.id !== user?.id));
           setNextCursor(page.nextCursor);
           setError(null);
         }
@@ -49,7 +49,7 @@ export function ExplorePage() {
       active = false;
       controller.abort();
     };
-  }, [retryCount]);
+  }, [retryCount, user?.id]);
 
   const loadMore = async () => {
     if (!nextCursor || isLoadingMore) return;
@@ -58,7 +58,16 @@ export function ExplorePage() {
     setIsLoadingMore(true);
     try {
       const page = await postsApi.getExploreFeed(nextCursor);
-      setPosts((current) => [...current, ...page.posts]);
+      setPosts((current) => {
+        const postsById = new Map(
+          [...current, ...page.posts.filter((post) => post.author.id !== user?.id)]
+            .map((post) => [post.id, post])
+        );
+        return [...postsById.values()].sort(
+          (left, right) =>
+            new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+        );
+      });
       setNextCursor(page.nextCursor);
     } catch (caught) {
       setError(getApiErrorMessage(caught));
@@ -95,8 +104,9 @@ export function ExplorePage() {
     setPosts((current) => current.filter((post) => post.id !== postId));
   };
 
-  const handlePostCreated = (post: Post) => {
-    setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
+  const handlePostCreated = () => {
+    // Explore is for discovering other users' posts. Keep the upload available
+    // on Home and Profile, but don't add it to this feed.
     setError(null);
     setCreatePostOpen(false);
   };

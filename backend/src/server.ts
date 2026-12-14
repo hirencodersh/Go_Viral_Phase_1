@@ -21,12 +21,11 @@ const startServer = async (): Promise<void> => {
 
     if (process.env.REDIS_URL?.trim()) {
       mediaWorker = startMediaWorker();
-      mediaWorker.on("ready", () => {
-        console.log("Media processing worker connected to Redis and is ready");
-      });
       mediaWorker.on("error", (error) => {
         console.error("Media worker connection error:", error.message);
       });
+      await mediaWorker.waitUntilReady();
+      console.log("Media processing worker connected to Redis and is ready");
     } else {
       console.error("REDIS_URL is not set; media processing worker was not started");
     }

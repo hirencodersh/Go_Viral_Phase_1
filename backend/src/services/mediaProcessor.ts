@@ -10,7 +10,7 @@ import { pipeline } from "stream/promises";
 import os from "os";
 import path from "path";
 import type { HydratedDocument } from "mongoose";
-import { Post, type PostRecord } from "../models/Post";
+import { Post, type PostMediaItemRecord, type PostRecord } from "../models/Post";
 import { privateDownloadUrl, uploadProcessedAsset, uploadProcessedFile, destroyUploadedAsset } from "./cloudinary.service";
 import type { MediaProcessingJob } from "./mediaQueue";
 
@@ -19,6 +19,14 @@ const VIDEO_RATIO_ERROR = "Please upload a video between landscape 1.91:1 and ve
 const VIDEO_TOOLS_MISSING_ERROR = "Video processing requires FFmpeg and FFprobe. Install them or set FFMPEG_PATH and FFPROBE_PATH.";
 const ffmpegExecutable = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
 const ffprobeExecutable = process.env.FFPROBE_PATH?.trim() || "ffprobe";
+
+function originalFormatFromUrl(url: string | undefined): string {
+  if (!url) return "";
+  const format = path.extname(new URL(url).pathname).slice(1).toLowerCase();
+  // JFIF files contain JPEG data. Request and save the standard JPEG format
+  // from Cloudinary so both its download endpoint and Sharp can decode it.
+  return format === "jfif" ? "jpg" : format;
+}
 
 async function runMediaCommand(executable: string, args: string[], options: Parameters<typeof execFileAsync>[2]) {
   try {
@@ -31,7 +39,7 @@ async function runMediaCommand(executable: string, args: string[], options: Para
   }
 }
 
-const safeProcessingError = (error: unknown) => {
+const safeProcessingError = (error: unknown, step: string) => {
   const message = error instanceof Error ? error.message : "";
   const allowed = [
     VIDEO_RATIO_ERROR,
@@ -43,7 +51,26 @@ const safeProcessingError = (error: unknown) => {
     "The selected image is invalid or corrupted",
     "The video is invalid or has no playable video stream",
   ];
-  return allowed.includes(message) ? message : "Could not process this media. Check the file and retry.";
+  if (/unsupported image format|input file contains unsupported image/i.test(message)) {
+    return "This image could not be decoded. Try saving it as JPG, PNG, or WebP and upload it again.";
+  }
+  if (message === "The original upload format is unavailable" || message === "The uploaded original media is missing") {
+    return "The original image could not be located. Please upload the image again.";
+  }
+  if (allowed.includes(message)) return message;
+
+  // Keep useful processor diagnostics for the post owner, while redacting
+  // URLs and local paths that can appear in library errors.
+  const detail = message
+    .replace(/https?:\/\/\S+/gi, "[media service]")
+    .replace(/[A-Za-z]:\\[^\s]*/g, "[local file]")
+    .replace(/\/(?:[^\s/]+\/)+[^\s]*/g, "[local file]")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim()
+    .slice(0, 180);
+  return detail
+    ? `Media processing failed while ${step}: ${detail}`
+    : `Media processing failed while ${step}. Check the image format and retry.`;
 };
 type MediaPost = HydratedDocument<PostRecord>;
 
@@ -56,13 +83,18 @@ async function download(url: string, destination: string, timeoutMs: number) {
   if ((await stat(destination)).size > 500 * 1024 * 1024) throw new Error("Media exceeds the 500 MB limit");
 }
 
-async function processImage(post: MediaPost, inputPath: string) {
+async function processImage(
+  post: MediaPost,
+  inputPath: string,
+  crop = post.crop,
+  assetSuffix = ""
+) {
   const oriented = await sharp(inputPath, { limitInputPixels: 100_000_000 }).rotate().toBuffer();
   const metadata = await sharp(oriented).metadata();
   const sourceWidth = metadata.width || 0;
   const sourceHeight = metadata.height || 0;
   if (sourceWidth < 1 || sourceHeight < 1) throw new Error("The selected image is invalid or corrupted");
-  const ratio = post.crop?.aspectRatio || 4 / 5;
+  const ratio = crop?.aspectRatio || 4 / 5;
   if (![1, 4 / 5, 1.91].some((allowed) => Math.abs(allowed - ratio) < 0.015)) {
     throw new Error("Choose a supported image crop ratio: 1:1, 4:5, or 1.91:1");
   }
@@ -71,11 +103,11 @@ async function processImage(post: MediaPost, inputPath: string) {
   let top = 0;
   let width = sourceWidth;
   let height = sourceHeight;
-  if (post.crop) {
-    left = Math.round(post.crop.x);
-    top = Math.round(post.crop.y);
-    width = Math.round(post.crop.width);
-    height = Math.round(post.crop.height);
+  if (crop) {
+    left = Math.round(crop.x);
+    top = Math.round(crop.y);
+    width = Math.round(crop.width);
+    height = Math.round(crop.height);
     if (left < 0 || top < 0 || width < 1 || height < 1 || left + width > sourceWidth || top + height > sourceHeight || Math.abs(width / height - ratio) > 0.04) {
       throw new Error("The selected image crop is invalid. Please adjust the crop and try again.");
     }
@@ -96,10 +128,10 @@ async function processImage(post: MediaPost, inputPath: string) {
   const gridWidth = Math.min(360, outputWidth, Math.floor(outputHeight * 0.75));
   const gridHeight = Math.floor(gridWidth / 0.75);
   const grid = await sharp(processed).resize(gridWidth, gridHeight, { fit: "cover", position: "centre", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
-  const main = await uploadProcessedAsset(processed, `${post.author.toString()}/posts/${post.id}/processed`, "image", "webp");
+  const main = await uploadProcessedAsset(processed, `${post.author.toString()}/posts/${post.id}/processed${assetSuffix}`, "image", "webp");
   let thumb;
   try {
-    thumb = await uploadProcessedAsset(grid, `${post.author.toString()}/posts/${post.id}/profile-grid`, "image", "webp");
+    thumb = await uploadProcessedAsset(grid, `${post.author.toString()}/posts/${post.id}/profile-grid${assetSuffix}`, "image", "webp");
   } catch (error) {
     await destroyUploadedAsset(main.publicId, "image");
     throw error;
@@ -191,34 +223,66 @@ export async function processPostMedia(postId: string) {
   const post = await Post.findById(postId);
   if (!post) throw new Error("Post was not found in the media worker database");
   if (post.status === "deleted") return;
-  const originalId = post.originalPublicId;
+  const hasImageItems = post.mediaType === "image" && Boolean(post.mediaItems?.length);
+  const originalId = post.originalPublicId || post.mediaItems?.[0]?.originalPublicId;
   let tempDirectory = "";
   let derivativeIds: Array<{ id: string; type: "image" | "video" }> = [];
+  let processingStep = "validating the upload";
   try {
     post.processingStatus = "VALIDATING";
     await post.save();
     if (!originalId) throw new Error("The uploaded original media is missing");
     tempDirectory = await mkdtemp(path.join(os.tmpdir(), "go-viral-media-"));
-    const inputPath = path.join(tempDirectory, post.mediaType === "video" ? "original.mov" : "original.image");
-    const originalFormat = post.originalUrl ? path.extname(new URL(post.originalUrl).pathname).slice(1) : "";
-    if (!originalFormat) throw new Error("The original upload format is unavailable");
-    const url = privateDownloadUrl(originalId, originalFormat, post.mediaType);
-    console.info(`Media job ${postId}: downloading original ${post.mediaType}`);
-    await download(url, inputPath, post.mediaType === "video" ? 15 * 60 * 1000 : 60 * 1000);
-    console.info(`Media job ${postId}: original downloaded`);
-    post.processingStatus = "PROCESSING";
-    await post.save();
-    const result = post.mediaType === "image"
-      ? await processImage(post, inputPath)
-      : await processVideo(post, inputPath, tempDirectory);
-    if ("processedPublicId" in result) derivativeIds.push({ id: result.processedPublicId, type: post.mediaType === "video" ? "video" : "image" });
-    if ("profileGridPublicId" in result) derivativeIds.push({ id: result.profileGridPublicId, type: "image" });
-    if ("posterPublicId" in result && typeof result.posterPublicId === "string") derivativeIds.push({ id: result.posterPublicId, type: "image" });
+    let result: Awaited<ReturnType<typeof processImage>> | Awaited<ReturnType<typeof processVideo>>;
+    let processedImageItems: PostMediaItemRecord[] | undefined;
+    if (hasImageItems && post.mediaItems) {
+      processedImageItems = [];
+      post.processingStatus = "PROCESSING";
+      await post.save();
+      for (const [index, item] of post.mediaItems.entries()) {
+        const itemOriginalId = item.originalPublicId;
+        const originalFormat = originalFormatFromUrl(item.originalUrl);
+        if (!itemOriginalId || !originalFormat) throw new Error("The uploaded original media is missing");
+        const inputPath = path.join(tempDirectory, `original-${index}.${originalFormat}`);
+        processingStep = `downloading image ${index + 1} of ${post.mediaItems.length}`;
+        console.info(`Media job ${postId}: downloading image ${index + 1}/${post.mediaItems.length}`);
+        await download(privateDownloadUrl(itemOriginalId, originalFormat, "image"), inputPath, 60 * 1000);
+        processingStep = `decoding image ${index + 1} of ${post.mediaItems.length}`;
+        const processed = await processImage(post, inputPath, item.crop, `-${index + 1}`);
+        derivativeIds.push(
+          { id: processed.processedPublicId, type: "image" },
+          { id: processed.profileGridPublicId, type: "image" }
+        );
+        processedImageItems.push({ ...item, ...processed });
+      }
+      result = processedImageItems[0] as Awaited<ReturnType<typeof processImage>>;
+    } else {
+      const inputPath = path.join(tempDirectory, post.mediaType === "video" ? "original.mov" : "original.image");
+      const originalFormat = originalFormatFromUrl(post.originalUrl);
+      if (!originalFormat) throw new Error("The original upload format is unavailable");
+      const url = privateDownloadUrl(originalId, originalFormat, post.mediaType);
+      processingStep = `downloading the original ${post.mediaType}`;
+      console.info(`Media job ${postId}: downloading original ${post.mediaType}`);
+      await download(url, inputPath, post.mediaType === "video" ? 15 * 60 * 1000 : 60 * 1000);
+      console.info(`Media job ${postId}: original downloaded`);
+      post.processingStatus = "PROCESSING";
+      await post.save();
+      processingStep = post.mediaType === "image" ? "decoding the image" : "converting the video";
+      result = post.mediaType === "image"
+        ? await processImage(post, inputPath)
+        : await processVideo(post, inputPath, tempDirectory);
+      if ("processedPublicId" in result) derivativeIds.push({ id: result.processedPublicId, type: post.mediaType === "video" ? "video" : "image" });
+      if ("profileGridPublicId" in result) derivativeIds.push({ id: result.profileGridPublicId, type: "image" });
+      if ("posterPublicId" in result && typeof result.posterPublicId === "string") derivativeIds.push({ id: result.posterPublicId, type: "image" });
+    }
     const processedPublicId = result.processedPublicId;
     const mediaUrl = result.processedUrl;
     const profileGridPublicId = "profileGridPublicId" in result ? result.profileGridPublicId : undefined;
     const posterPublicId = "posterPublicId" in result ? result.posterPublicId : undefined;
-    const stored: Record<string, unknown> = { ...result };
+    const stored: Record<string, unknown> = {
+      ...result,
+      ...(processedImageItems ? { mediaItems: processedImageItems } : {}),
+    };
     delete stored.processedPublicId;
     delete stored.profileGridPublicId;
     delete stored.posterPublicId;
@@ -229,7 +293,52 @@ export async function processPostMedia(postId: string) {
   } catch (error) {
     console.error(`Media job ${postId} failed:`, error instanceof Error ? error.message : "Unknown processing error");
     await Promise.all(derivativeIds.map((asset) => destroyUploadedAsset(asset.id, asset.type)));
-    await Post.updateOne({ _id: postId, status: { $in: ["processing", "active"] } }, { $set: { processingStatus: "FAILED", processingError: safeProcessingError(error) } });
+    const imageSources = post.mediaItems?.length
+      ? post.mediaItems.map((item) => item.originalUrl || item.mediaUrl)
+      : post.mediaType === "image" && post.originalUrl
+        ? [post.originalUrl]
+        : [];
+    const canPublishOriginalImages = post.mediaType === "image"
+      && imageSources.length > 0
+      && imageSources.every(Boolean)
+      && ![
+        "The selected image is invalid or corrupted",
+        "The cropped image must be at least 320px wide",
+        "The selected image crop is invalid. Please adjust the crop and try again.",
+        "Choose a supported image crop ratio: 1:1, 4:5, or 1.91:1",
+        "Media exceeds the 500 MB limit",
+      ].includes(error instanceof Error ? error.message : "");
+
+    if (canPublishOriginalImages) {
+      const fallbackMediaItems = post.mediaItems?.map((item) => ({
+        mediaUrl: item.originalUrl || item.mediaUrl,
+        originalUrl: item.originalUrl,
+        originalPublicId: item.originalPublicId,
+      }));
+      await Post.updateOne(
+        { _id: postId, status: { $in: ["processing", "active"] } },
+        {
+          $set: {
+            mediaUrl: imageSources[0],
+            ...(fallbackMediaItems ? { mediaItems: fallbackMediaItems } : {}),
+            processingStatus: "READY",
+            processingError: "",
+            status: "active",
+          },
+          $unset: {
+            processedUrl: "",
+            processedPublicId: "",
+            profileGridUrl: "",
+            profileGridPublicId: "",
+            posterUrl: "",
+            posterPublicId: "",
+          },
+        }
+      );
+      console.warn(`Media job ${postId}: published verified original image${imageSources.length > 1 ? "s" : ""} after optimization failed`);
+      return;
+    }
+    await Post.updateOne({ _id: postId, status: { $in: ["processing", "active"] } }, { $set: { processingStatus: "FAILED", processingError: safeProcessingError(error, processingStep) } });
     throw error;
   } finally {
     if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true });

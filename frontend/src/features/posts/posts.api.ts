@@ -1,5 +1,6 @@
 import { apiClient } from "../../services/apiClient";
 import { uploadMediaToCloudinary } from "../../services/cloudinaryUpload";
+import { getPostMediaType } from "./postMedia";
 
 export const POST_TITLE_MAX_LENGTH = 100;
 export const POST_CAPTION_MAX_LENGTH = 2200;
@@ -14,6 +15,15 @@ export interface PostAuthor {
   roles: ("fan" | "creator")[];
 }
 
+export interface PostMediaItem {
+  mediaUrl: string;
+  profileGridUrl?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  format?: string;
+}
+
 export interface Post {
   id: string;
   title: string;
@@ -23,6 +33,7 @@ export interface Post {
   isLiked: boolean;
   mediaUrl: string;
   mediaType: "image" | "video";
+  mediaItems?: PostMediaItem[];
   profileGridUrl?: string;
   posterUrl?: string;
   width?: number;
@@ -45,6 +56,18 @@ interface ApiEnvelope<T> {
   success: boolean;
   message: string;
   data: T;
+}
+
+function normalizeUploadFilename(file: File): File {
+  // JFIF is JPEG data, but Cloudinary and some image pipelines reject the
+  // uncommon .jfif suffix even when the browser reports image/jpeg.
+  if (/\.jfif$/i.test(file.name)) {
+    return new File([file], file.name.replace(/\.jfif$/i, ".jpg"), {
+      type: "image/jpeg",
+      lastModified: file.lastModified,
+    });
+  }
+  return file;
 }
 
 export interface CropInstruction {
@@ -146,25 +169,50 @@ export const postsApi = {
 
   async createPost(
     input: {
-      media: File;
+      media: File | File[];
       title?: string;
       caption: string;
       copyrightConfirmed: true;
       crop?: CropInstruction;
+      mediaCrops?: Array<CropInstruction | undefined>;
     },
     onProgress?: (progress: number) => void
   ): Promise<Post> {
-    const mediaType = input.media.type.startsWith("image/") ? "image" : "video";
-    const uploaded = await uploadMediaToCloudinary(
-      input.media,
-      mediaType === "image" ? "post-image" : "post-video",
-      onProgress
-    );
+    const files = Array.isArray(input.media) ? input.media : [input.media];
+    if (files.length < 1 || files.length > 5) throw new Error("Choose between 1 and 5 images.");
+    const mediaType = getPostMediaType(files[0]);
+    if (!mediaType || files.some((file) => getPostMediaType(file) !== mediaType)) {
+      throw new Error("Choose supported JPG, PNG, or WebP images, or one MP4/MOV video.");
+    }
+    if (files.length > 1 && mediaType !== "image") {
+      throw new Error("A post can contain up to 5 images. Videos must be uploaded one at a time.");
+    }
+    const progress = files.map(() => 0);
+    const totalBytes = files.reduce((total, file) => total + file.size, 0);
+    const uploadedItems = await Promise.all(files.map((file, index) =>
+      uploadMediaToCloudinary(
+        normalizeUploadFilename(file),
+        mediaType === "image" ? "post-image" : "post-video",
+        (percent) => {
+          progress[index] = percent;
+          const uploadedBytes = files.reduce((total, current, itemIndex) =>
+            total + current.size * progress[itemIndex] / 100, 0);
+          onProgress?.(totalBytes ? Math.round(uploadedBytes / totalBytes * 100) : 0);
+        }
+      )
+    ));
+    const uploaded = uploadedItems[0];
 
     const response = await apiClient.post<ApiEnvelope<Post | { post: Post; processingStatus: string }>>(
       "/posts",
       {
-        ...uploaded,
+        ...(files.length === 1 ? uploaded : {}),
+        ...(files.length > 1 ? {
+          mediaItems: uploadedItems.map((item, index) => ({
+            ...item,
+            ...(input.mediaCrops?.[index] ? { crop: input.mediaCrops[index] } : {}),
+          })),
+        } : {}),
         mediaType,
         title: input.title,
         caption: input.caption,
@@ -173,7 +221,12 @@ export const postsApi = {
       }
     );
     const result = response.data.data;
-    if ("post" in result) return result.post;
+    if ("post" in result) {
+      if (result.post.mediaType === "video" && result.post.processingStatus !== "READY") {
+        return waitForPost(result.post.id);
+      }
+      return result.post;
+    }
     return waitForPost(result.id);
   },
 

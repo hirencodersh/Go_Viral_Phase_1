@@ -10,10 +10,26 @@ export interface RightsAttestation {
   textVersion: string;
 }
 
+export interface PostMediaItemRecord {
+  mediaUrl: string;
+  originalUrl?: string;
+  originalPublicId?: string;
+  processedUrl?: string;
+  processedPublicId?: string;
+  profileGridUrl?: string;
+  profileGridPublicId?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: number;
+  format?: string;
+  crop?: { x: number; y: number; width: number; height: number; aspectRatio: number };
+}
+
 export interface PostRecord {
   author: Types.ObjectId;
   mediaUrl: string;
   mediaType: PostMediaType;
+  mediaItems?: PostMediaItemRecord[];
   originalUrl?: string;
   originalPublicId?: string;
   processedPublicId?: string;
@@ -57,6 +73,33 @@ const postSchema = new Schema<PostRecord>(
       type: String,
       required: true,
       enum: ["image", "video"],
+    },
+    mediaItems: {
+      type: [new Schema<PostMediaItemRecord>({
+        mediaUrl: { type: String, required: true, trim: true, maxlength: 2048 },
+        originalUrl: { type: String, trim: true, maxlength: 2048 },
+        originalPublicId: { type: String, trim: true, maxlength: 255 },
+        processedUrl: { type: String, trim: true, maxlength: 2048 },
+        processedPublicId: { type: String, trim: true, maxlength: 255 },
+        profileGridUrl: { type: String, trim: true, maxlength: 2048 },
+        profileGridPublicId: { type: String, trim: true, maxlength: 255 },
+        width: { type: Number, min: 1 },
+        height: { type: Number, min: 1 },
+        aspectRatio: { type: Number, min: 0.01 },
+        format: { type: String, trim: true, maxlength: 32 },
+        crop: {
+          x: { type: Number, min: 0 },
+          y: { type: Number, min: 0 },
+          width: { type: Number, min: 1 },
+          height: { type: Number, min: 1 },
+          aspectRatio: { type: Number, min: 0.01 },
+        },
+      }, { _id: false })],
+      default: undefined,
+      validate: {
+        validator: (items: PostMediaItemRecord[] | undefined) => !items || items.length <= 5,
+        message: "A post can contain up to 5 images",
+      },
     },
     originalUrl: { type: String, trim: true, maxlength: 2048 },
     originalPublicId: { type: String, trim: true, maxlength: 255 },

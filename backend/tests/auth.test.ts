@@ -149,7 +149,7 @@ describe("Authentication API", () => {
     });
 
     const response = await request(app).post("/api/auth/login").send({
-      email: "taylor@example.com",
+      identifier: "Taylor.Sample",
       password: "Passw0rd!",
       rememberMe: true,
     });
@@ -159,7 +159,7 @@ describe("Authentication API", () => {
     expect(response.body.data.token).toBe("signed-token");
     expect(response.headers["set-cookie"][0]).toContain("Max-Age=2592000");
     expect(service.login).toHaveBeenCalledWith(
-      expect.objectContaining({ rememberMe: true })
+      expect.objectContaining({ email: "taylor.sample", rememberMe: true })
     );
   });
 
@@ -188,7 +188,7 @@ describe("Authentication API", () => {
 
   it("returns a generic unauthorized response for invalid credentials", async () => {
     service.login.mockRejectedValue(
-      new AppError(401, "Invalid email or password")
+      new AppError(401, "Invalid username/email or password")
     );
 
     const response = await request(app).post("/api/auth/login").send({
@@ -198,7 +198,7 @@ describe("Authentication API", () => {
     });
 
     expect(response.status).toBe(401);
-    expect(response.body.message).toBe("Invalid email or password");
+    expect(response.body.message).toBe("Invalid username/email or password");
   });
 
   it("rejects registration passwords over 20 characters at the API boundary", async () => {
@@ -236,7 +236,7 @@ describe("Authentication API", () => {
       expect.arrayContaining([
         expect.objectContaining({
           field: "email",
-          message: "Enter a valid email address",
+          message: "Enter a valid username or email address",
         }),
         expect.objectContaining({
           field: "password",

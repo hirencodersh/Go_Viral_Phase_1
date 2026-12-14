@@ -42,7 +42,7 @@ const validationFlows = [
 describe.each(validationFlows)("$name password validation", ({ schema, input }) => {
   it.each([
     ["1234567", "Password must be at least 8 characters"],
-    ["12345678901", "Password maximum length is 10 characters."],
+    ["123456789012345678901", "Password maximum length is 20 characters."],
   ])("rejects passwords with invalid length", (password, message) => {
     const result = schema.safeParse(input(password));
 
@@ -76,15 +76,6 @@ const emailValidationFlows = [
       password: "Passw0rd!",
       confirmPassword: "Passw0rd!",
       termsAccepted: true,
-    }),
-  },
-  {
-    name: "login",
-    schema: loginSchema,
-    input: (email: string) => ({
-      email,
-      password: "Passw0rd!",
-      rememberMe: false,
     }),
   },
   {
@@ -131,5 +122,20 @@ describe.each(emailValidationFlows)("$name email validation", ({ schema, input }
 
   it("accepts the documented email regex example", () => {
     expect(schema.safeParse(input("test@example.com")).success).toBe(true);
+  });
+});
+
+describe("Login identifier validation", () => {
+  it.each(["Taylor.Sample", " TAYLOR_1 ", "taylor@example.com", " TAYLOR@EXAMPLE.COM "])(
+    "accepts and normalizes %s",
+    (identifier) => {
+      const result = loginSchema.safeParse({ identifier, password: "Passw0rd!", rememberMe: false });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.email).toBe(identifier.trim().toLowerCase());
+    }
+  );
+
+  it("continues accepting the legacy email property", () => {
+    expect(loginSchema.safeParse({ email: "taylor@example.com", password: "Passw0rd!" }).success).toBe(true);
   });
 });

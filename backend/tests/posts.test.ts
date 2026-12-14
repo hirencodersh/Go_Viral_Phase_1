@@ -5,6 +5,7 @@ import { postService } from "../src/services/post.service";
 import {
   createUploadSignature,
   verifyUploadedAsset,
+  verifyUploadedVideo,
 } from "../src/services/cloudinary.service";
 import { Profile } from "../src/models/Profile";
 import { profileService } from "../src/services/profile.service";
@@ -30,6 +31,7 @@ jest.mock("../src/services/profile.service", () => ({
 jest.mock("../src/services/cloudinary.service", () => ({
   createUploadSignature: jest.fn(),
   verifyUploadedAsset: jest.fn(),
+  verifyUploadedVideo: jest.fn(),
 }));
 
 jest.mock("../src/models/Profile", () => ({
@@ -54,6 +56,7 @@ const findProfileMock = Profile.findOne as jest.Mock;
 const cloudinaryService = jest.mocked({
   createUploadSignature,
   verifyUploadedAsset,
+  verifyUploadedVideo,
 });
 const secret = "test-secret-with-more-than-thirty-two-characters";
 const authorId = "507f1f77bcf86cd799439011";
@@ -109,6 +112,13 @@ describe("Posts API", () => {
     cloudinaryService.verifyUploadedAsset.mockReset();
     cloudinaryService.verifyUploadedAsset.mockImplementation(
       async (_userId, _purpose, _publicId, secureUrl) => secureUrl
+    );
+    cloudinaryService.verifyUploadedVideo.mockImplementation(
+      async (_userId, _publicId, secureUrl) => ({
+        originalUrl: secureUrl,
+        playbackUrl: secureUrl,
+        format: "mp4",
+      })
     );
     findProfileMock.mockReturnValue({
       select: jest.fn().mockResolvedValue({ roles: ["creator"] }),
@@ -284,6 +294,32 @@ describe("Posts API", () => {
         mediaUrl,
       })
     );
+  });
+
+  it("accepts up to five uploaded images in one post", async () => {
+    const mediaItems = Array.from({ length: 5 }, (_, index) => ({
+      mediaUrl: `https://res.cloudinary.com/test-cloud/image/upload/posts/image-${index + 1}.png`,
+      mediaPublicId: `image-${index + 1}`,
+    }));
+    cloudinaryService.verifyUploadedAsset.mockImplementation(
+      async (_userId, _purpose, _publicId, secureUrl) => secureUrl
+    );
+
+    const response = await request(app)
+      .post("/api/posts")
+      .set("Cookie", authorizationCookie())
+      .send({ mediaItems, mediaType: "image", caption: "Five photos", copyrightConfirmed: true });
+
+    expect(response.status).toBe(202);
+    expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledTimes(5);
+    expect(service.createPost).toHaveBeenCalledWith(expect.objectContaining({
+      mediaType: "image",
+      mediaItems: expect.arrayContaining(mediaItems.map((item) => expect.objectContaining({
+        mediaUrl: item.mediaUrl,
+        originalUrl: item.mediaUrl,
+        originalPublicId: item.mediaPublicId,
+      }))),
+    }));
   });
 
   it("rejects posts without copyright confirmation", async () => {

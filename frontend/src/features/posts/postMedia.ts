@@ -1,24 +1,28 @@
 export const POST_MEDIA_ACCEPT =
-  "image/jpeg,image/png,image/webp,video/mp4,video/quicktime";
+  ".jpg,.jpeg,.jfif,.png,.webp,.mp4,.mov,image/jpeg,image/png,image/webp,video/mp4,video/quicktime";
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
-const ACCEPTED_MEDIA_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "video/mp4",
-  "video/quicktime",
-]);
+export const getPostMediaType = (file: File): "image" | "video" | null => {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const imageExtension = ["jpg", "jpeg", "jfif", "png", "webp"].includes(extension || "");
+  const videoExtension = ["mp4", "mov"].includes(extension || "");
+  if (imageExtension) return file.type.startsWith("video/") ? null : "image";
+  if (videoExtension) return file.type.startsWith("image/") ? null : "video";
+  if (["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "image";
+  if (["video/mp4", "video/quicktime"].includes(file.type)) return "video";
+  return null;
+};
 
 export const getPostMediaError = (file: File): string | null => {
-  if (!ACCEPTED_MEDIA_TYPES.has(file.type)) {
-    return "Choose a JPG, PNG, or WebP image, or an MP4 or MOV video.";
+  const mediaType = getPostMediaType(file);
+  if (!mediaType) {
+    return "Choose a JPG, JPEG/JFIF, PNG, or WebP image, or an MP4 or MOV video.";
   }
-  if (file.type.startsWith("image/") && file.size > MAX_IMAGE_SIZE) {
+  if (mediaType === "image" && file.size > MAX_IMAGE_SIZE) {
     return "Images must be 10 MB or smaller.";
   }
-  if (file.type.startsWith("video/") && file.size > MAX_VIDEO_SIZE) {
+  if (mediaType === "video" && file.size > MAX_VIDEO_SIZE) {
     return "Videos must be 500 MB or smaller.";
   }
   return null;

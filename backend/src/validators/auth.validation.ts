@@ -5,6 +5,7 @@ const PASSWORD_MAX_LENGTH_MESSAGE =
   "Password maximum length is 20 characters.";
 const EMAIL_MAX_LENGTH_MESSAGE = "Email must be 254 characters or fewer";
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const USERNAME_REGEX = /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/;
 
 const emailSchema = z
   .string()
@@ -12,6 +13,16 @@ const emailSchema = z
   .toLowerCase()
   .regex(EMAIL_REGEX, "Enter a valid email address")
   .max(254, EMAIL_MAX_LENGTH_MESSAGE);
+
+const loginIdentifierSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254, "Username or email address must be 254 characters or fewer")
+  .refine(
+    (value) => EMAIL_REGEX.test(value) || USERNAME_REGEX.test(value),
+    "Enter a valid username or email address"
+  );
 
 const passwordSchema = z
   .string()
@@ -55,11 +66,23 @@ export const registerSchema = z
     message: "Passwords do not match",
   });
 
-export const loginSchema = z.object({
-  email: emailSchema,
-  password: passwordSchema,
-  rememberMe: z.boolean().default(false),
-});
+export const loginSchema = z
+  .object({
+    identifier: loginIdentifierSchema.optional(),
+    // Accept the previous email property for clients that have not updated.
+    email: loginIdentifierSchema.optional(),
+    password: passwordSchema,
+    rememberMe: z.boolean().default(false),
+  })
+  .refine((input) => Boolean(input.identifier || input.email), {
+    path: ["identifier"],
+    message: "Enter a username or email address",
+  })
+  .transform((input) => ({
+    email: input.identifier || input.email || "",
+    password: input.password,
+    rememberMe: input.rememberMe,
+  }));
 
 export const forgotPasswordSchema = z.object({
   email: emailSchema,

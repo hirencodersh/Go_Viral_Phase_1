@@ -143,12 +143,26 @@ export const authService = {
   },
 
   async login(input: LoginInput): Promise<AuthResult> {
-    const user = await User.findOne({ email: input.email }).select("+password");
+    const identifier = input.email.trim().toLowerCase();
+    const usernameProfile = identifier.includes("@")
+      ? null
+      : await Profile.findOne({ username: identifier }).select("user");
+    const user = await User.findOne(
+      identifier.includes("@")
+        ? { email: identifier }
+        : usernameProfile
+          ? { _id: usernameProfile.user }
+          : { _id: null }
+    ).select("+password");
     if (!user || !(await bcrypt.compare(input.password, user.password))) {
-      throw new AppError(401, "Invalid email or password");
+      throw new AppError(401, "Invalid username/email or password");
     }
     if (user.emailVerified !== true) {
-      throw new AppError(403, "Email verification required. Verify your email before signing in.");
+      throw new AppError(
+        403,
+        "Email verification required. Verify your email before signing in.",
+        { email: user.email }
+      );
     }
     if (user.dateOfBirth && (calculateAge(user.dateOfBirth) ?? -1) < 18) {
       throw new AppError(403, AGE_RESTRICTION_MESSAGE);

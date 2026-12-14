@@ -24,8 +24,8 @@ describe("Password reset API", () => {
     "taylor@outlook.com",
     "taylor@microsoft.com",
     "taylor@yopmail.com",
-  ])("accepts a reset request for %s without revealing account existence", async (email) => {
-    service.requestReset.mockResolvedValue();
+  ])("accepts a reset request for registered email %s", async (email) => {
+    service.requestReset.mockResolvedValue(true);
 
     const response = await request(app)
       .post("/api/auth/forgot-password")
@@ -39,6 +39,21 @@ describe("Password reset API", () => {
       data: null,
     });
     expect(service.requestReset).toHaveBeenCalledWith(email.toLowerCase());
+  });
+
+  it("returns Account not found for an unregistered email", async () => {
+    service.requestReset.mockResolvedValue(false);
+
+    const response = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "unknown@example.com" });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({
+      success: false,
+      message: "Account not found",
+      data: null,
+    });
   });
 
   it("returns a safe mail-service message when sending is unavailable", async () => {

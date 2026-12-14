@@ -12,6 +12,16 @@ const emailSchema = z
   .regex(EMAIL_REGEX, "Enter a valid email address")
   .max(254, EMAIL_MAX_LENGTH_MESSAGE);
 
+const loginIdentifierSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254, "Username or email address must be 254 characters or fewer")
+  .refine(
+    (value) => EMAIL_REGEX.test(value) || /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/.test(value),
+    "Enter a valid username or email address"
+  );
+
 const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters")
@@ -61,7 +71,7 @@ export const registerSchema = z
   });
 
 export const loginSchema = z.object({
-  email: emailSchema,
+  identifier: loginIdentifierSchema,
   password: passwordSchema,
   rememberMe: z.boolean(),
 });

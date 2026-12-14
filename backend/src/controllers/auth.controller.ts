@@ -70,7 +70,15 @@ export const login = asyncHandler(async (req, res) => {
 });
 
 export const forgotPassword = asyncHandler(async (req, res) => {
-  await passwordResetService.requestReset(req.body.email);
+  const accountFound = await passwordResetService.requestReset(req.body.email);
+  if (!accountFound) {
+    res.status(404).json({
+      success: false,
+      message: "Account not found",
+      data: null,
+    });
+    return;
+  }
   res.status(202).json({
     success: true,
     message:

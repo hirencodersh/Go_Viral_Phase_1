@@ -43,7 +43,10 @@ const buildResetEmailHtml = (resetUrl: string): string => `
 </html>`.trim();
 
 export const passwordResetService = {
-  async requestReset(email: string): Promise<void> {
+  async requestReset(email: string): Promise<boolean> {
+    const user = await User.findOne({ email }).select("_id email");
+    if (!user) return false;
+
     try {
       await emailService.verifyEmailConnection();
     } catch (error) {
@@ -52,11 +55,6 @@ export const passwordResetService = {
         getEmailServiceErrorCode(error)
       );
       throw new AppError(503, RESET_EMAIL_ERROR);
-    }
-
-    const user = await User.findOne({ email }).select("_id email");
-    if (!user) {
-      return;
     }
 
     const token = randomBytes(32).toString("base64url");
@@ -107,9 +105,10 @@ export const passwordResetService = {
         "Password reset email delivery failed:",
         getEmailServiceErrorCode(error)
       );
-      // Keep the public response the same for unknown accounts and failed
-      // deliveries. The detailed failure remains available in server logs.
+      // Keep delivery failures non-fatal so registered users cannot use this
+      // endpoint to probe email-provider availability. Details stay in logs.
     }
+    return true;
   },
 
   async resetPassword(token: string, password: string): Promise<void> {

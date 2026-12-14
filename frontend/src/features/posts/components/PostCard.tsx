@@ -11,6 +11,7 @@ import { PostDetailModal } from "./PostDetailModal";
 import { PostTimestamp } from "./PostTimestamp";
 import { VideoPlayer } from "./VideoPlayer";
 import { PostHeatButton } from "./PostHeatButton";
+import { PostImageCarousel } from "./PostImageCarousel";
 
 interface Props {
   post: Post;
@@ -109,14 +110,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             paused={detailOpen}
           />
         ) : (
-          <button
-            type="button"
-            className="post-media-detail-button"
-            onClick={() => setDetailOpen(true)}
-            aria-label="Open image in expanded view"
-          >
-            <img src={post.mediaUrl} alt={post.caption || "Post media"} loading="lazy" style={{ aspectRatio: post.aspectRatio || undefined }} />
-          </button>
+          <PostImageCarousel post={post} onOpen={() => setDetailOpen(true)} />
         )}
       </div>
 

@@ -1,7 +1,7 @@
 import { Types, type FilterQuery } from "mongoose";
 import { z } from "zod";
 import "../models/Profile";
-import { Post, type PostMediaType, type PostRecord } from "../models/Post";
+import { Post, type PostMediaItemRecord, type PostMediaType, type PostRecord } from "../models/Post";
 import { PostLike } from "../models/PostLike";
 import { AppError } from "../utils/AppError";
 
@@ -9,6 +9,7 @@ interface CreatePostInput {
   authorId: string;
   mediaUrl: string;
   mediaType: PostMediaType;
+  mediaItems?: PostMediaItemRecord[];
   publishImmediately?: boolean;
   videoMetadata?: { width?: number; height?: number; durationSeconds?: number; format: string };
   originalPublicId?: string;
@@ -49,6 +50,14 @@ interface PostEntry {
   isLiked: boolean;
   mediaUrl: string;
   mediaType: PostMediaType;
+  mediaItems?: Array<{
+    mediaUrl: string;
+    profileGridUrl?: string;
+    width?: number;
+    height?: number;
+    aspectRatio?: number;
+    format?: string;
+  }>;
   profileGridUrl?: string;
   posterUrl?: string;
   width?: number;
@@ -135,6 +144,7 @@ const toPostEntry = (post: {
   mediaUrl: string;
   processedUrl?: string;
   mediaType: PostMediaType;
+  mediaItems?: PostMediaItemRecord[];
   profileGridUrl?: string;
   posterUrl?: string;
   width?: number;
@@ -161,6 +171,14 @@ const toPostEntry = (post: {
     isLiked: false,
     mediaUrl: post.processedUrl || post.mediaUrl,
     mediaType: post.mediaType,
+    mediaItems: post.mediaItems?.map((item) => ({
+      mediaUrl: item.processedUrl || item.mediaUrl,
+      profileGridUrl: item.profileGridUrl,
+      width: item.width,
+      height: item.height,
+      aspectRatio: item.aspectRatio,
+      format: item.format,
+    })),
     profileGridUrl: post.profileGridUrl,
     posterUrl: post.posterUrl,
     width: post.width,
@@ -240,15 +258,19 @@ const addLikeState = async (
 
 export const postService = {
   async createPost(input: CreatePostInput): Promise<PostEntry> {
+    const hasOriginalMedia = Boolean(input.originalPublicId || input.mediaItems?.length);
     const post = await Post.create({
       author: new Types.ObjectId(input.authorId),
       mediaUrl: input.mediaUrl,
       mediaType: input.mediaType,
+      ...(input.mediaItems?.length ? { mediaItems: input.mediaItems } : {}),
       ...(input.videoMetadata || {}),
       ...(input.originalPublicId ? {
         originalPublicId: input.originalPublicId,
         originalUrl: input.mediaUrl,
         crop: input.crop,
+      } : {}),
+      ...(hasOriginalMedia ? {
         processingStatus: input.publishImmediately ? "VALIDATING" : "UPLOADING",
       } : {}),
       title: input.title || "",
@@ -263,7 +285,7 @@ export const postService = {
             textVersion: input.rightsAttestation.textVersion,
           }
         : undefined,
-      status: input.originalPublicId && !input.publishImmediately ? "processing" : "active",
+      status: hasOriginalMedia ? "processing" : "active",
     });
     const populated = await post.populate<{ author: PopulatedAuthor | null }>(
       authorPopulation

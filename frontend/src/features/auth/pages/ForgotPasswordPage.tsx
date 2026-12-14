@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import TextInput from "../../../components/ui/TextInput";
 import { AuthLayout } from "../../../layouts/AuthLayout";
+import { dispatchErrorToast } from "../../../services/successToast";
 import { authApi, getApiErrorMessage } from "../auth.api";
 import {
   forgotPasswordSchema,
@@ -32,6 +33,8 @@ export function ForgotPasswordPage() {
       if (axios.isAxiosError(error)) {
         if (error.response?.status === 429) {
           setSubmitError("Too many reset requests. Please wait a little and try again.");
+        } else if (error.response?.status === 404) {
+          dispatchErrorToast("Account not found");
         } else if (!error.response) {
           setSubmitError(getApiErrorMessage(error));
         } else {

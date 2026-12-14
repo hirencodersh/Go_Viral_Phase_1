@@ -739,75 +739,6 @@ video {
   background: #101510;
 }
 
-.post-card-media > .video-js {
-  width: 100% !important;
-  height: auto !important;
-  aspect-ratio: var(--video-aspect, 16 / 9) !important;
-  padding: 0 !important;
-  background: #101510 !important;
-}
-
-.video-player:has(.vjs-fullscreen) {
-  overflow: visible;
-}
-
-.video-player .video-js {
-  position: absolute !important;
-  inset: 0;
-  display: block;
-  width: 100% !important;
-  height: 100% !important;
-  min-width: 0;
-  min-height: 0;
-  max-width: none;
-  max-height: none;
-  padding: 0 !important;
-  aspect-ratio: auto !important;
-  overflow: hidden;
-  background: #101510 !important;
-  border-radius: inherit;
-}
-
-.video-player .vjs-tech {
-  position: absolute;
-  inset: 0;
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none;
-  max-height: none;
-  transform: none;
-  object-position: center center;
-  object-fit: contain !important;
-}
-
-.video-player .vjs-poster {
-  background-size: contain !important;
-  background-position: center center !important;
-  background-color: #101510 !important;
-}
-
-.video-js.vjs-fullscreen {
-  position: fixed !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none !important;
-  max-height: none !important;
-}
-
-.video-js.vjs-fullscreen .vjs-tech {
-  position: absolute !important;
-  inset: 0 !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none !important;
-  max-height: none !important;
-  transform: none !important;
-  object-fit: contain !important;
-}
-
 /* Editing and creation previews show the complete source inside a compact modal stage. */
 .create-post-preview {
   grid-template-columns: minmax(0, 1fr);
@@ -837,16 +768,8 @@ video {
   object-position: center;
 }
 
-.create-post-preview > video,
-.create-post-preview .vjs-tech {
+.create-post-preview > video {
   object-fit: contain !important;
-}
-
-.create-post-preview .video-js {
-  width: 100% !important;
-  height: 100% !important;
-  aspect-ratio: auto !important;
-  background: #101510 !important;
 }
 
 @media (max-width: 767px) {

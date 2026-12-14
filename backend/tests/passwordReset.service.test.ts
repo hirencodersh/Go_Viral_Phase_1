@@ -49,7 +49,7 @@ describe("Password reset service", () => {
       select: jest.fn().mockResolvedValue(user),
     });
 
-    await passwordResetService.requestReset(user.email);
+    await expect(passwordResetService.requestReset(user.email)).resolves.toBe(true);
 
     const update = updateOneMock.mock.calls[0][1] as {
       $set: { passwordResetTokenHash: string; passwordResetExpiresAt: Date };
@@ -98,7 +98,10 @@ describe("Password reset service", () => {
     }
   );
 
-  it("returns a safe service error before checking accounts when SMTP is unavailable", async () => {
+  it("returns a safe service error for a registered account when SMTP is unavailable", async () => {
+    findOneMock.mockReturnValue({
+      select: jest.fn().mockResolvedValue(user),
+    });
     verifyEmailMock.mockRejectedValue(
       Object.assign(new Error("Missing SMTP_HOST secret details"), {
         code: "SMTP_HOST_MISSING",
@@ -111,7 +114,7 @@ describe("Password reset service", () => {
       message: "Password reset email is temporarily unavailable. Please try again later.",
     });
 
-    expect(findOneMock).not.toHaveBeenCalled();
+    expect(findOneMock).toHaveBeenCalledWith({ email: user.email });
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(errorLog).toHaveBeenCalledWith(
       "Password reset email service unavailable:",
@@ -131,7 +134,7 @@ describe("Password reset service", () => {
     );
     const errorLog = jest.spyOn(console, "error").mockImplementation(() => undefined);
 
-    await expect(passwordResetService.requestReset(user.email)).resolves.toBeUndefined();
+    await expect(passwordResetService.requestReset(user.email)).resolves.toBe(true);
 
     expect(updateOneMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ _id: user._id, passwordResetTokenHash: expect.any(String) }),
@@ -144,13 +147,14 @@ describe("Password reset service", () => {
     errorLog.mockRestore();
   });
 
-  it("returns normally for unknown emails without sending mail", async () => {
+  it("returns false for unknown emails without checking mail or sending", async () => {
     findOneMock.mockReturnValue({
       select: jest.fn().mockResolvedValue(null),
     });
 
-    await expect(passwordResetService.requestReset(user.email)).resolves.toBeUndefined();
+    await expect(passwordResetService.requestReset(user.email)).resolves.toBe(false);
 
+    expect(verifyEmailMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(updateOneMock).not.toHaveBeenCalled();
   });
