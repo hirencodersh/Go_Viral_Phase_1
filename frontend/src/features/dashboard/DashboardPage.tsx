@@ -9,6 +9,7 @@ import { getApiErrorMessage } from "../auth/auth.api";
 import { useAuth } from "../auth/hooks/useAuth";
 import { CreatePostModal } from "../posts/components/CreatePostModal";
 import { PostCard } from "../posts/components/PostCard";
+import { subscribePostUpdated } from "../posts/postEvents";
 import { postsApi, type Post } from "../posts/posts.api";
 import { MainHeader } from "./MainHeader";
 import { MainSidebar } from "./MainSidebar";
@@ -65,6 +66,25 @@ export function DashboardPage() {
       controller.abort();
     };
   }, [feedRetry]);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribePostUpdated((updatedPost) => {
+      setPosts((current) =>
+        current.map((post) => (post.id === updatedPost.id ? updatedPost : post))
+      );
+      void postsApi
+        .getFeed()
+        .then((feed) => {
+          if (active) setPosts(feed);
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   const handleLogout = async () => {
     setLogoutError(null);

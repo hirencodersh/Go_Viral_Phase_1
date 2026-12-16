@@ -6,6 +6,7 @@ import { postService } from "../services/post.service";
 import {
   COPYRIGHT_TEXT,
   destroyUploadedAsset,
+  signedAuthenticatedImageUrl,
   verifyUploadedAsset,
   verifyUploadedVideo,
 } from "../services/cloudinary.service";
@@ -317,7 +318,7 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
     const current = await Post.findOne({
       _id: req.params.postId,
       author: req.auth.userId,
-      status: "active",
+      status: { $in: ["active", "processing"] },
     }).select("mediaType originalPublicId videoCoverOriginalPublicId processedPublicId profileGridPublicId posterPublicId");
     if (!current) {
       await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
@@ -389,6 +390,112 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
       message: processingStatus === "FAILED"
         ? "Replacement video uploaded but processing could not start"
         : "Replacement video uploaded; processing has started",
+      data: {
+        post: postForResponse({
+          ...post,
+          processingStatus,
+          ...(processingStatus === "FAILED" ? { processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE } : {}),
+        }, req),
+        processingStatus,
+      },
+    });
+    return;
+  }
+
+  if (parsed.data.replacementImages?.length) {
+    if (!/^[a-f\d]{24}$/i.test(req.params.postId)) {
+      throw new AppError(400, "Invalid post ID");
+    }
+    const replacementImages = parsed.data.replacementImages;
+    const current = await Post.findOne({
+      _id: req.params.postId,
+      author: req.auth.userId,
+      status: { $in: ["active", "processing"] },
+    }).select("mediaType originalPublicId mediaItems processedPublicId profileGridPublicId posterPublicId");
+    if (!current) {
+      await Promise.all(
+        replacementImages.map((item) => destroyUploadedAsset(item.mediaPublicId, "image", "authenticated"))
+      );
+      throw new AppError(404, "Post not found");
+    }
+    if (current.mediaType !== "image") {
+      await Promise.all(
+        replacementImages.map((item) => destroyUploadedAsset(item.mediaPublicId, "image", "authenticated"))
+      );
+      throw new AppError(400, "Only photo posts can be replaced with photos");
+    }
+
+    const verifiedImages: Array<{ mediaUrl: string; originalUrl: string; originalPublicId: string }> = [];
+    const verifiedIds: string[] = [];
+    let replacementCommitted = false;
+    let post: Awaited<ReturnType<typeof postService.updatePost>>;
+    try {
+      for (const item of replacementImages) {
+        const originalUrl = await verifyUploadedAsset(
+          req.auth.userId,
+          "post-image",
+          item.mediaPublicId,
+          item.mediaUrl
+        );
+        verifiedIds.push(item.mediaPublicId);
+        verifiedImages.push({
+          mediaUrl: signedAuthenticatedImageUrl(item.mediaPublicId, originalUrl),
+          originalUrl,
+          originalPublicId: item.mediaPublicId,
+        });
+      }
+      input.replacementImages = verifiedImages;
+      input.rightsAttestation = {
+        userId: req.auth.userId,
+        timestamp: new Date(),
+        ip: getClientIp(req),
+        textVersion: COPYRIGHT_TEXT,
+      };
+      post = await postService.updatePost(req.params.postId, req.auth.userId, input);
+      replacementCommitted = true;
+    } catch (error) {
+      if (!replacementCommitted) {
+        const idsToClean = Array.from(
+          new Set([
+            ...verifiedIds,
+            ...replacementImages.map((item) => item.mediaPublicId),
+          ])
+        );
+        await Promise.all(
+          idsToClean.map((id) => destroyUploadedAsset(id, "image", "authenticated"))
+        );
+      }
+      throw error;
+    }
+
+    const previousItemCleanups = (current.mediaItems ?? []).flatMap((item) => [
+      item.originalPublicId && destroyUploadedAsset(item.originalPublicId, "image", "authenticated"),
+      item.processedPublicId && destroyUploadedAsset(item.processedPublicId, "image"),
+      item.profileGridPublicId && destroyUploadedAsset(item.profileGridPublicId, "image"),
+    ]);
+    await Promise.all([
+      current.originalPublicId && destroyUploadedAsset(current.originalPublicId, "image", "authenticated"),
+      current.processedPublicId && destroyUploadedAsset(current.processedPublicId, "image"),
+      current.profileGridPublicId && destroyUploadedAsset(current.profileGridPublicId, "image"),
+      current.posterPublicId && destroyUploadedAsset(current.posterPublicId, "image"),
+      ...previousItemCleanups,
+    ].filter(Boolean));
+
+    let processingStatus = "VALIDATING";
+    try {
+      await enqueueMediaProcessing(post.id);
+    } catch (error) {
+      processingStatus = "FAILED";
+      await Post.updateOne({ _id: post.id, author: req.auth.userId, status: "processing" }, {
+        $set: { processingStatus, processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE },
+      });
+      console.error("Could not enqueue replacement images:", error instanceof Error ? error.message : "Unknown queue error");
+    }
+    res.status(202).json({
+      success: true,
+      message: processingStatus === "FAILED"
+        ? "Replacement photos uploaded but processing could not start"
+        : "Replacement photos uploaded; processing has started",
       data: {
         post: postForResponse({
           ...post,

@@ -68,13 +68,21 @@ export const updatePostSchema = z.object({
   title: z.string().trim().max(100).optional(),
   caption: z.string().trim().max(2200).optional().default(""),
   replacementVideo: uploadedAssetSchema.optional(),
+  replacementImages: z.array(uploadedAssetSchema).min(1).max(5).optional(),
   copyrightConfirmed: z.literal(true).optional(),
 }).strict().superRefine((input, context) => {
-  if (input.replacementVideo && !input.copyrightConfirmed) {
+  if (input.replacementVideo && input.replacementImages?.length) {
+    context.addIssue({
+      code: "custom",
+      path: ["replacementImages"],
+      message: "Choose either replacement photos or a replacement video",
+    });
+  }
+  if ((input.replacementVideo || input.replacementImages?.length) && !input.copyrightConfirmed) {
     context.addIssue({
       code: "custom",
       path: ["copyrightConfirmed"],
-      message: "Copyright confirmation is required for a replacement video",
+      message: "Copyright confirmation is required for replacement media",
     });
   }
 });

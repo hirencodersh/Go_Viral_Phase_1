@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { PostCard } from "../components/PostCard";
+import { subscribePostUpdated } from "../postEvents";
 import { postsApi, type Post } from "../posts.api";
 import { CreatePostModal } from "../components/CreatePostModal";
 import { MainHeader } from "../../dashboard/MainHeader";
@@ -50,6 +51,14 @@ export function ExplorePage() {
       controller.abort();
     };
   }, [retryCount, user?.id]);
+
+  useEffect(() => {
+    return subscribePostUpdated((updatedPost) => {
+      setPosts((current) =>
+        current.map((post) => (post.id === updatedPost.id ? updatedPost : post))
+      );
+    });
+  }, []);
 
   const loadMore = async () => {
     if (!nextCursor || isLoadingMore) return;

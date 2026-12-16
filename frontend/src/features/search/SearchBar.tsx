@@ -3,6 +3,7 @@ import { Image, Search, UserRound } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../auth/auth.api";
 import { PostDetailModal } from "../posts/components/PostDetailModal";
+import { subscribePostUpdated } from "../posts/postEvents";
 import type { Post } from "../posts/posts.api";
 import { apiClient } from "../../services/apiClient";
 
@@ -64,6 +65,24 @@ export function SearchBar() {
       controller.abort();
     };
   }, [normalizedQuery]);
+
+  useEffect(() => {
+    return subscribePostUpdated((updatedPost) => {
+      setSelectedPost((current) =>
+        current && current.id === updatedPost.id ? updatedPost : current
+      );
+      setResults((current) =>
+        current
+          ? {
+              ...current,
+              posts: current.posts.map((post) =>
+                post.id === updatedPost.id ? updatedPost : post
+              ),
+            }
+          : current
+      );
+    });
+  }, []);
 
   const handlePostUpdated = (updatedPost: Post) => {
     setSelectedPost(updatedPost);
@@ -185,6 +204,7 @@ export function SearchBar() {
       </div>
       {selectedPost && (
         <PostDetailModal
+          key={selectedPost.id}
           post={selectedPost}
           onClose={() => setSelectedPost(null)}
           onUpdated={handlePostUpdated}

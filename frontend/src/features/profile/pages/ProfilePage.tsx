@@ -15,6 +15,7 @@ import { AccountTypeSelector } from "../components/AccountTypeSelector";
 import { FollowButton } from "../components/FollowButton";
 import { FollowListModal } from "../components/FollowListModal";
 import type { Post } from "../../posts/posts.api";
+import { subscribePostUpdated } from "../../posts/postEvents";
 import { PostDetailModal } from "../../posts/components/PostDetailModal";
 import { PostMediaThumbnail } from "../../posts/components/PostMediaThumbnail";
 import { CreatePostModal } from "../../posts/components/CreatePostModal";
@@ -107,6 +108,34 @@ export function ProfilePage() {
       active = false;
     };
   }, [targetKey, updateUser, userId]);
+
+  const activeProfileId = publicProfile?._id || profile?._id;
+  useEffect(() => {
+    if (!activeProfileId) return;
+    let active = true;
+    const unsubscribe = subscribePostUpdated((updatedPost) => {
+      setProfilePosts((current) =>
+        current.map((post) => (post.id === updatedPost.id ? updatedPost : post))
+      );
+      setSelectedPost((current) =>
+        current && current.id === updatedPost.id ? updatedPost : current
+      );
+      void profileService
+        .getUserPosts(activeProfileId)
+        .then((posts) => {
+          if (!active) return;
+          setProfilePosts(posts);
+          setSelectedPost((current) =>
+            current ? posts.find((post) => post.id === current.id) ?? current : current
+          );
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activeProfileId]);
 
   const saveProfile = async (input: { fullName: string; username: string; bio: string }) => {
     setProfileBusy(true);
@@ -392,7 +421,10 @@ export function ProfilePage() {
                         : "Open image post details"
                     }
                   >
-                    <PostMediaThumbnail post={post} />
+                    <PostMediaThumbnail
+                      key={`${post.id}:${post.profileGridUrl || post.posterUrl || post.mediaUrl}`}
+                      post={post}
+                    />
                   </button>
                 ))}
               </div>
@@ -412,6 +444,7 @@ export function ProfilePage() {
         )}
         {selectedPost && (
           <PostDetailModal
+            key={selectedPost.id}
             post={selectedPost}
             onClose={() => setSelectedPost(null)}
             onUpdated={handleProfilePostUpdated}

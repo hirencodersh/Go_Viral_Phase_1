@@ -170,6 +170,21 @@ export const verifyUploadedAsset = async (
   return resource.secure_url;
 };
 
+export const signedAuthenticatedImageUrl = (
+  publicId: string,
+  originalUrl: string
+): string => {
+  getCloudinaryConfig();
+  const format = new URL(originalUrl).pathname.split(".").pop()?.toLowerCase();
+  return cloudinary.url(publicId, {
+    resource_type: "image",
+    type: "authenticated",
+    ...(format ? { format } : {}),
+    secure: true,
+    sign_url: true,
+  });
+};
+
 export const verifyUploadedVideo = async (
   userId: string,
   publicId: string,

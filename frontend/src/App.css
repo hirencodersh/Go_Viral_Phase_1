@@ -1462,6 +1462,8 @@
 .create-post-help { color: var(--color-muted); font-size: 11px; line-height: 1.5; }
 .create-post-preview { display: grid; max-height: 280px; overflow: hidden; place-items: center; background: #f0f3f1; border: 1px solid var(--color-border); border-radius: 12px; }
 .create-post-preview img, .create-post-preview video { display: block; width: 100%; max-height: 280px; object-fit: contain; }
+.create-post-preview .post-image-carousel { width: 100%; }
+.create-post-preview .post-carousel-detail-image img { max-height: 280px; border-radius: 0; }
 .edit-post-modal { width: min(620px, 100%); max-height: min(calc(100dvh - 32px), 760px); overflow-x: hidden; overflow-y: auto; }
 .edit-post-modal .create-post-form { gap: 14px; margin-top: 18px; }
 .edit-replacement-video { max-width: 100%; object-fit: contain; }

@@ -45,6 +45,11 @@ interface UpdatePostInput {
     durationSeconds?: number;
     format: string;
   };
+  replacementImages?: Array<{
+    mediaUrl: string;
+    originalUrl: string;
+    originalPublicId: string;
+  }>;
 }
 
 interface PopulatedAuthor {
@@ -373,12 +378,45 @@ export const postService = {
         ...(video.durationSeconds ? {} : { durationSeconds: 1, videoTrimEnd: 1 }),
         ...(video.format ? {} : { format: 1 }),
       });
+    } else if (input.replacementImages?.length) {
+      const images = input.replacementImages;
+      Object.assign($set, {
+        mediaUrl: images[0].mediaUrl,
+        mediaType: "image",
+        processingStatus: "VALIDATING",
+        processingError: "",
+        status: "processing",
+        ...(images.length === 1
+          ? {
+              originalUrl: images[0].originalUrl,
+              originalPublicId: images[0].originalPublicId,
+            }
+          : {
+              mediaItems: images,
+            }),
+      });
+      Object.assign($unset, {
+        ...(images.length === 1
+          ? { mediaItems: 1 }
+          : { originalUrl: 1, originalPublicId: 1 }),
+        processedUrl: 1,
+        processedPublicId: 1,
+        profileGridUrl: 1,
+        profileGridPublicId: 1,
+        posterUrl: 1,
+        posterPublicId: 1,
+        crop: 1,
+        width: 1,
+        height: 1,
+        aspectRatio: 1,
+        format: 1,
+      });
     }
     const post = await Post.findOneAndUpdate(
       {
         _id: getPostId(postId),
         author: new Types.ObjectId(authorId),
-        status: "active",
+        status: { $in: ["active", "processing"] },
       },
       { $set, ...(Object.keys($unset).length ? { $unset } : {}) },
       { new: true, runValidators: true }
@@ -541,7 +579,10 @@ export const postService = {
     }
     const post = await Post.findOne({
       _id: new Types.ObjectId(postId),
-      status: "active",
+      $or: [
+        { status: "active" },
+        { author: new Types.ObjectId(viewerId), status: "processing" },
+      ],
     }).populate<{ author: PopulatedAuthor | null }>(authorPopulation);
     if (!post) throw new AppError(404, "Post not found");
     const [entry] = await addLikeState([toPostEntry(post)], viewerId);

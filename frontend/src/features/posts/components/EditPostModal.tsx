@@ -13,6 +13,7 @@ import {
   type Post,
 } from "../posts.api";
 import { getPostMediaError, getPostMediaType } from "../postMedia";
+import { PostImageCarousel } from "./PostImageCarousel";
 import { VideoPlayer } from "./VideoPlayer";
 
 interface Props {
@@ -21,21 +22,58 @@ interface Props {
   onUpdated: (post: Post) => void;
 }
 
+const escapeHashtagRegex = (tag: string) =>
+  tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const formatEditableCaption = (post: Post): string => {
+  const baseCaption = post.caption || "";
+  const missingTags = (post.hashtags ?? []).filter((tag) => {
+    const matcher = new RegExp(
+      `(^|[^\\p{L}\\p{N}_])#${escapeHashtagRegex(tag)}(?![\\p{L}\\p{N}_])`,
+      "iu"
+    );
+    return !matcher.test(baseCaption);
+  });
+  if (missingTags.length === 0) return baseCaption;
+  const tagsSuffix = missingTags.map((tag) => `#${tag}`).join(" ");
+  const trimmed = baseCaption.trimEnd();
+  return trimmed ? `${trimmed} ${tagsSuffix}` : tagsSuffix;
+};
+
 export function EditPostModal({ post, onClose, onUpdated }: Props) {
   useBodyScrollLock();
-  const [caption, setCaption] = useState(post.caption);
+  const [caption, setCaption] = useState(() => formatEditableCaption(post));
   const [replacementVideo, setReplacementVideo] = useState<File | null>(null);
   const [replacementVideoUrl, setReplacementVideoUrl] = useState("");
+  const [replacementImages, setReplacementImages] = useState<File[]>([]);
+  const [replacementImageUrls, setReplacementImageUrls] = useState<string[]>([]);
   const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const hasReplacementMedia = Boolean(replacementVideo || replacementImages.length);
+
+  const detectedHashtags = Array.from(
+    caption.matchAll(/(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]+)/gu)
+  ).reduce<string[]>((tags, match) => {
+    const tag = match[2];
+    if (!tags.some((existing) => existing.toLocaleLowerCase() === tag.toLocaleLowerCase())) {
+      tags.push(tag);
+    }
+    return tags;
+  }, []);
 
   useEffect(() => {
     if (!replacementVideoUrl) return;
     return () => URL.revokeObjectURL(replacementVideoUrl);
   }, [replacementVideoUrl]);
+
+  useEffect(() => {
+    if (replacementImageUrls.length === 0) return;
+    return () => replacementImageUrls.forEach((url) => URL.revokeObjectURL(url));
+  }, [replacementImageUrls]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -73,6 +111,25 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     setCopyrightConfirmed(false);
   };
 
+  const handleImagesChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+    if (files.length > 5) {
+      setMediaError("A post can contain a maximum of 5 images.");
+      return;
+    }
+    const errors = files.map(getPostMediaError).filter((item): item is string => Boolean(item));
+    if (errors.length || files.some((file) => getPostMediaType(file) !== "image")) {
+      setMediaError(errors[0] || "Choose JPG, JPEG/JFIF, PNG, or WebP images up to 10 MB each.");
+      return;
+    }
+    setMediaError(null);
+    setReplacementImages(files);
+    setReplacementImageUrls(files.map((file) => URL.createObjectURL(file)));
+    setCopyrightConfirmed(false);
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitError(null);
@@ -85,18 +142,28 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     setCaptionError(nextCaptionError);
 
     if (nextCaptionError) return;
-    if (replacementVideo && !copyrightConfirmed) {
-      setMediaError("Confirm that you own the rights to this video before uploading it.");
+    if (hasReplacementMedia && !copyrightConfirmed) {
+      setMediaError(
+        replacementVideo
+          ? "Confirm that you own the rights to this video before uploading it."
+          : "Confirm that you own the rights to the selected photo(s) before uploading."
+      );
       return;
     }
 
     setIsSaving(true);
+    setUploadProgress(0);
     try {
-      const updatedPost = await postsApi.updatePost(post.id, {
-        caption: caption.trim(),
-        replacementVideo: replacementVideo || undefined,
-        copyrightConfirmed: replacementVideo && copyrightConfirmed ? true : undefined,
-      });
+      const updatedPost = await postsApi.updatePost(
+        post.id,
+        {
+          caption: caption.trim(),
+          replacementVideo: replacementVideo || undefined,
+          replacementImages: replacementImages.length ? replacementImages : undefined,
+          copyrightConfirmed: hasReplacementMedia && copyrightConfirmed ? true : undefined,
+        },
+        hasReplacementMedia ? setUploadProgress : undefined
+      );
       onUpdated(updatedPost);
       onClose();
     } catch (error) {
@@ -105,6 +172,14 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
       setIsSaving(false);
     }
   };
+
+  const previewImagePost: Post = replacementImageUrls.length
+    ? {
+        ...post,
+        mediaUrl: replacementImageUrls[0],
+        mediaItems: replacementImageUrls.map((url) => ({ mediaUrl: url })),
+      }
+    : post;
 
   return (
     <div
@@ -146,11 +221,11 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
                 <VideoPlayer src={post.mediaUrl} poster={post.posterUrl} aspectRatio={post.aspectRatio} />
               )
             ) : (
-              <img src={post.mediaUrl} alt="Post media" />
+              <PostImageCarousel post={previewImagePost} />
             )}
           </div>
 
-          {post.mediaType === "video" && (
+          {post.mediaType === "video" ? (
             <div className="edit-replacement-controls">
               <label className="button button-secondary edit-video-picker">
                 {replacementVideo ? "Choose another video" : "Select a different video"}
@@ -170,6 +245,46 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
                       disabled={isSaving}
                     />
                     <span>I own all rights to the audio, visuals, and content in this video.</span>
+                  </label>
+                </>
+              )}
+              {mediaError && <span className="field-error" role="alert">{mediaError}</span>}
+            </div>
+          ) : (
+            <div className="edit-replacement-controls">
+              <label className="button button-secondary edit-video-picker">
+                {replacementImages.length ? "Choose other photo(s)" : "Select a different photo"}
+                <input
+                  type="file"
+                  accept=".jpg,.jpeg,.jfif,.png,.webp,image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={handleImagesChange}
+                  disabled={isSaving}
+                />
+              </label>
+              {replacementImages.length > 0 && (
+                <>
+                  <span
+                    className="edit-video-filename"
+                    title={replacementImages.map((file) => file.name).join(", ")}
+                  >
+                    {replacementImages.length === 1
+                      ? replacementImages[0].name
+                      : `${replacementImages.length} photos selected: ${replacementImages.map((file) => file.name).join(", ")}`}
+                  </span>
+                  <label className="edit-video-copyright">
+                    <input
+                      type="checkbox"
+                      checked={copyrightConfirmed}
+                      onChange={(event) => {
+                        setCopyrightConfirmed(event.target.checked);
+                        setMediaError(null);
+                      }}
+                      disabled={isSaving}
+                    />
+                    <span>
+                      I own all rights to the visuals and content in {replacementImages.length > 1 ? "these photos" : "this photo"}.
+                    </span>
                   </label>
                 </>
               )}
@@ -200,9 +315,28 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
             </span>
           </label>
 
+          {detectedHashtags.length > 0 && (
+            <div className="create-post-help" aria-label="Detected hashtags">
+              Hashtags: {detectedHashtags.map((tag) => `#${tag}`).join(" ")}
+            </div>
+          )}
+
           {submitError && (
             <div className="form-alert" role="alert">
               {submitError}
+            </div>
+          )}
+
+          {isSaving && hasReplacementMedia && (
+            <div
+              className="upload-progress"
+              role="progressbar"
+              aria-label="Upload progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={uploadProgress}
+            >
+              <span style={{ width: `${uploadProgress}%` }} />
             </div>
           )}
 
@@ -220,7 +354,13 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
               type="submit"
               disabled={isSaving}
             >
-              {isSaving ? (replacementVideo ? "Uploading video…" : "Saving…") : "Save changes"}
+              {isSaving
+                ? replacementVideo
+                  ? "Uploading video…"
+                  : replacementImages.length
+                    ? "Uploading photo…"
+                    : "Saving…"
+                : "Save changes"}
             </button>
           </div>
         </form>

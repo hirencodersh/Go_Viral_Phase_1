@@ -1,5 +1,6 @@
 import { apiClient } from "../../services/apiClient";
 import { uploadMediaToCloudinary } from "../../services/cloudinaryUpload";
+import { dispatchPostUpdated } from "./postEvents";
 import { getPostMediaType } from "./postMedia";
 
 export const POST_TITLE_MAX_LENGTH = 100;
@@ -78,11 +79,75 @@ export interface CropInstruction {
   aspectRatio: number;
 }
 
+const activeProcessingWatchers = new Map<string, number>();
+
+function watchPostProcessing(postId: string): void {
+  if (typeof window === "undefined") return;
+  const previousTimer = activeProcessingWatchers.get(postId);
+  if (previousTimer !== undefined) {
+    window.clearTimeout(previousTimer);
+    activeProcessingWatchers.delete(postId);
+  }
+
+  let attempts = 0;
+  const maxAttempts = 60;
+
+  const poll = async () => {
+    attempts += 1;
+    try {
+      const status = await postsApi.getProcessingStatus(postId);
+      if (status.status === "active" || status.processingStatus === "READY") {
+        activeProcessingWatchers.delete(postId);
+        const freshPost = await postsApi.getPost(postId);
+        dispatchPostUpdated(freshPost);
+        return;
+      }
+      if (status.processingStatus === "FAILED" || attempts >= maxAttempts) {
+        activeProcessingWatchers.delete(postId);
+        return;
+      }
+    } catch {
+      if (attempts >= maxAttempts) {
+        activeProcessingWatchers.delete(postId);
+        return;
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      void poll();
+    }, 2000);
+    activeProcessingWatchers.set(postId, timer);
+  };
+
+  const initialTimer = window.setTimeout(() => {
+    void poll();
+  }, 2000);
+  activeProcessingWatchers.set(postId, initialTimer);
+}
+
 export const postsApi = {
   async getFeed(signal?: AbortSignal): Promise<Post[]> {
     const response = await apiClient.get<ApiEnvelope<Post[]>>("/posts", {
       signal,
     });
+    return response.data.data;
+  },
+
+  async getPost(postId: string, signal?: AbortSignal): Promise<Post> {
+    const response = await apiClient.get<ApiEnvelope<Post>>(
+      `/posts/${encodeURIComponent(postId)}`,
+      { signal }
+    );
+    return response.data.data;
+  },
+
+  async getProcessingStatus(
+    postId: string,
+    signal?: AbortSignal
+  ): Promise<{ processingStatus: string; processingError: string | null; status: string }> {
+    const response = await apiClient.get<
+      ApiEnvelope<{ processingStatus: string; processingError: string | null; status: string }>
+    >(`/posts/${encodeURIComponent(postId)}/processing`, { signal });
     return response.data.data;
   },
 
@@ -170,23 +235,73 @@ export const postsApi = {
 
   async updatePost(
     postId: string,
-    input: { caption: string; replacementVideo?: File; copyrightConfirmed?: true }
+    input: {
+      caption: string;
+      replacementVideo?: File;
+      replacementImages?: File[];
+      copyrightConfirmed?: true;
+    },
+    onProgress?: (progress: number) => void
   ): Promise<Post> {
     if (input.replacementVideo && getPostMediaType(input.replacementVideo) !== "video") {
       throw new Error("Choose an MP4 or MOV video to replace this post.");
     }
+    if (input.replacementImages?.length) {
+      if (input.replacementImages.length > 5) {
+        throw new Error("A post can contain a maximum of 5 images.");
+      }
+      if (input.replacementImages.some((file) => getPostMediaType(file) !== "image")) {
+        throw new Error("Choose supported JPG, PNG, or WebP images to replace this post.");
+      }
+    }
     const replacementVideo = input.replacementVideo
-      ? await uploadMediaToCloudinary(normalizeUploadFilename(input.replacementVideo), "post-video")
+      ? await uploadMediaToCloudinary(
+          normalizeUploadFilename(input.replacementVideo),
+          "post-video",
+          onProgress
+        )
+      : undefined;
+    const replacementImages = input.replacementImages?.length
+      ? await (() => {
+          const files = input.replacementImages!;
+          const progress = files.map(() => 0);
+          const totalBytes = files.reduce((total, file) => total + file.size, 0);
+          return Promise.all(
+            files.map((file, index) =>
+              uploadMediaToCloudinary(
+                normalizeUploadFilename(file),
+                "post-image",
+                (percent) => {
+                  progress[index] = percent;
+                  const uploadedBytes = files.reduce(
+                    (total, current, itemIndex) =>
+                      total + (current.size * progress[itemIndex]) / 100,
+                    0
+                  );
+                  onProgress?.(totalBytes ? Math.round((uploadedBytes / totalBytes) * 100) : 0);
+                }
+              )
+            )
+          );
+        })()
       : undefined;
     const response = await apiClient.patch<ApiEnvelope<Post | { post: Post }>>(
       `/posts/${encodeURIComponent(postId)}`,
       {
         caption: input.caption,
         ...(replacementVideo ? { replacementVideo, copyrightConfirmed: input.copyrightConfirmed } : {}),
+        ...(replacementImages?.length
+          ? { replacementImages, copyrightConfirmed: input.copyrightConfirmed }
+          : {}),
       }
     );
     const result = response.data.data;
-    return "post" in result ? result.post : result;
+    const updatedPost = "post" in result ? result.post : result;
+    dispatchPostUpdated(updatedPost);
+    if (updatedPost.status === "processing" && updatedPost.processingStatus !== "FAILED") {
+      watchPostProcessing(updatedPost.id);
+    }
+    return updatedPost;
   },
 
   async deletePost(postId: string): Promise<void> {

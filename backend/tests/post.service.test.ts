@@ -209,7 +209,7 @@ describe("postService.getExploreFeed", () => {
       {
         _id: new Types.ObjectId(postId),
         author: new Types.ObjectId(authorId),
-        status: "active",
+        status: { $in: ["active", "processing"] },
       },
       {
         $set: {
@@ -224,6 +224,52 @@ describe("postService.getExploreFeed", () => {
       id: postId,
       title: "Updated title",
       caption: "Updated caption",
+    });
+  });
+
+  it("updates replacement images on a photo post owned by the author", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const updatedRecord = {
+      ...makeRecord(postId, "2026-11-26T06:00:00.000Z"),
+      mediaUrl: "https://res.cloudinary.com/test/image/authenticated/new.jpg",
+      caption: "Updated photo",
+      hashtags: ["nature"],
+      status: "processing" as const,
+    };
+    const populate = jest.fn().mockResolvedValue(updatedRecord);
+    findOneAndUpdate.mockReturnValue({ populate } as never);
+
+    const post = await postService.updatePost(postId, authorId, {
+      caption: "Updated photo #nature",
+      replacementImages: [
+        {
+          mediaUrl: "https://res.cloudinary.com/test/image/authenticated/new.jpg",
+          originalUrl: "https://res.cloudinary.com/test/image/authenticated/new.jpg",
+          originalPublicId: `social-media-platform/${authorId}/posts/new-img`,
+        },
+      ],
+    });
+
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+        status: { $in: ["active", "processing"] },
+      },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          caption: "Updated photo",
+          hashtags: ["nature"],
+          mediaUrl: "https://res.cloudinary.com/test/image/authenticated/new.jpg",
+          status: "processing",
+        }),
+      }),
+      { new: true, runValidators: true }
+    );
+    expect(post).toMatchObject({
+      id: postId,
+      caption: "Updated photo",
+      hashtags: ["nature"],
     });
   });
 

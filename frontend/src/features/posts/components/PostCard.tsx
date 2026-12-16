@@ -151,6 +151,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
       <PostHeatButton post={post} onUpdated={onUpdated} />
       {isEditOpen && (
         <EditPostModal
+          key={post.id}
           post={post}
           onClose={() => setIsEditOpen(false)}
           onUpdated={onUpdated}
@@ -158,6 +159,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
       )}
       {detailOpen && (
         <PostDetailModal
+          key={post.id}
           post={post}
           onClose={() => setDetailOpen(false)}
           onUpdated={onUpdated}

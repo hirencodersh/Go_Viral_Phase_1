@@ -59,6 +59,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
   const handleEdited = (updatedPost: Post) => {
     onUpdated(updatedPost);
     setIsEditOpen(false);
+    onClose();
   };
 
   return (
@@ -149,7 +150,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
         <PostHeatButton post={post} onUpdated={onUpdated} />
       </section>
       {isEditOpen && (
-        <EditPostModal post={post} onClose={() => setIsEditOpen(false)} onUpdated={handleEdited} />
+        <EditPostModal key={post.id} post={post} onClose={() => setIsEditOpen(false)} onUpdated={handleEdited} />
       )}
       {isDeleteConfirmOpen && (
         <div className="create-post-backdrop" role="presentation" onMouseDown={(event) => { event.stopPropagation(); if (!isDeleting) setIsDeleteConfirmOpen(false); }}>
