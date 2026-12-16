@@ -107,6 +107,8 @@ export const postsApi = {
       caption: string;
       copyrightConfirmed: true;
       crop?: CropInstruction;
+      videoEdit?: { trimStart: number; trimEnd: number; coverTime: number; soundEnabled: boolean };
+      videoCoverFile?: File;
       mediaCrops?: Array<CropInstruction | undefined>;
     },
     onProgress?: (progress: number) => void
@@ -134,6 +136,9 @@ export const postsApi = {
         }
       )
     ));
+    const uploadedCover = input.videoCoverFile
+      ? await uploadMediaToCloudinary(normalizeUploadFilename(input.videoCoverFile), "post-image")
+      : undefined;
     const uploaded = uploadedItems[0];
 
     const response = await apiClient.post<ApiEnvelope<Post | { post: Post; processingStatus?: string } | { id: string; processingStatus: string; status: string }>>(
@@ -151,6 +156,8 @@ export const postsApi = {
         caption: input.caption,
         copyrightConfirmed: input.copyrightConfirmed,
         crop: input.crop,
+        videoEdit: input.videoEdit,
+        ...(uploadedCover ? { videoCoverImage: uploadedCover } : {}),
       }
     );
     const result = response.data.data;
@@ -163,15 +170,23 @@ export const postsApi = {
 
   async updatePost(
     postId: string,
-    input: { caption: string }
+    input: { caption: string; replacementVideo?: File; copyrightConfirmed?: true }
   ): Promise<Post> {
-    const response = await apiClient.patch<ApiEnvelope<Post>>(
+    if (input.replacementVideo && getPostMediaType(input.replacementVideo) !== "video") {
+      throw new Error("Choose an MP4 or MOV video to replace this post.");
+    }
+    const replacementVideo = input.replacementVideo
+      ? await uploadMediaToCloudinary(normalizeUploadFilename(input.replacementVideo), "post-video")
+      : undefined;
+    const response = await apiClient.patch<ApiEnvelope<Post | { post: Post }>>(
       `/posts/${encodeURIComponent(postId)}`,
       {
         caption: input.caption,
+        ...(replacementVideo ? { replacementVideo, copyrightConfirmed: input.copyrightConfirmed } : {}),
       }
     );
-    return response.data.data;
+    const result = response.data.data;
+    return "post" in result ? result.post : result;
   },
 
   async deletePost(postId: string): Promise<void> {

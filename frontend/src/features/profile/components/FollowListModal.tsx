@@ -5,6 +5,7 @@ import { getApiErrorMessage } from "../../auth/auth.api";
 import { FollowButton } from "./FollowButton";
 import { profileService } from "../services/profileService";
 import type { ProfileUserRow } from "../types/profile";
+import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
 
 interface Props {
   userId: string;
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Props) {
+  useBodyScrollLock();
   const [users, setUsers] = useState<ProfileUserRow[]>([]);
   const requestKey = `${mode}:${userId}`;
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
@@ -85,8 +87,8 @@ export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Prop
                     <span>{item.fullName.charAt(0).toUpperCase()}</span>
                   )}
                   <div>
-                    <strong>{item.fullName}</strong>
-                    <small>@{item.username}</small>
+                    <strong title={item.fullName}>{item.fullName}</strong>
+                    <small title={`@${item.username}`}>@{item.username}</small>
                   </div>
                 </Link>
                 <FollowButton

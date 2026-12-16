@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
+﻿import { useCallback, useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import EmojiPicker from "emoji-picker-react";
 import { Smile, X } from "lucide-react";
 import Cropper, { type Area } from "react-easy-crop";
@@ -33,6 +33,24 @@ const defaultImageCropState = (): ImageCropState => ({
   area: null,
 });
 
+const cropCoverImage = async (file: File, area: Area): Promise<File> => {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 1920 / area.width, 1920 / area.height);
+  canvas.width = Math.round(area.width * scale);
+  canvas.height = Math.round(area.height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    throw new Error("Could not prepare the cover image. Please try another image.");
+  }
+  context.drawImage(bitmap, area.x, area.y, area.width, area.height, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (!blob) throw new Error("Could not prepare the cover image. Please try another image.");
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}-cover.jpg`, { type: "image/jpeg" });
+};
+
 export function CreatePostModal({ onClose, onCreated }: Props) {
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
@@ -40,13 +58,17 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const [videoPreviewPoster, setVideoPreviewPoster] = useState("");
   const [videoPreviewAspectRatio, setVideoPreviewAspectRatio] = useState(16 / 9);
   const [videoPreviewError, setVideoPreviewError] = useState(false);
-  const [videoPreviewMode, setVideoPreviewMode] = useState<"feed" | "profile-grid">("feed");
   const [videoSourceDimensions, setVideoSourceDimensions] = useState<{ width: number; height: number } | null>(null);
-  const [videoCropMediaDimensions, setVideoCropMediaDimensions] = useState<{ width: number; height: number } | null>(null);
-  const [videoCropAspect, setVideoCropAspect] = useState(4 / 5);
-  const [videoCropPosition, setVideoCropPosition] = useState({ x: 0, y: 0 });
-  const [videoCropZoom, setVideoCropZoom] = useState(1);
-  const [videoCropArea, setVideoCropArea] = useState<Area | null>(null);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [videoCoverTime, setVideoCoverTime] = useState(0);
+  const [videoTrimStart, setVideoTrimStart] = useState(0);
+  const [videoTrimEnd, setVideoTrimEnd] = useState(0);
+  const [videoCoverFile, setVideoCoverFile] = useState<File | null>(null);
+  const [videoCoverFileUrl, setVideoCoverFileUrl] = useState("");
+  const [videoCoverCropPreview, setVideoCoverCropPreview] = useState<{ file: File; area: Area; url: string } | null>(null);
+  const [videoCoverCropPosition, setVideoCoverCropPosition] = useState({ x: 0, y: 0 });
+  const [videoCoverCropZoom, setVideoCoverCropZoom] = useState(1);
+  const [videoCoverCropArea, setVideoCoverCropArea] = useState<Area | null>(null);
   const [caption, setCaption] = useState("");
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
@@ -70,6 +92,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const activeCropZoom = isMultiImage ? activeMultiCrop.zoom : cropZoom;
   const captionInputRef = useRef<HTMLTextAreaElement>(null);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
+  const videoElementRef = useRef<HTMLVideoElement>(null);
   const detectedHashtags = Array.from(
     caption.matchAll(/(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]+)/gu),
   ).reduce<string[]>((tags, match) => {
@@ -105,11 +128,32 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     return () => previewUrls.forEach((url) => URL.revokeObjectURL(url));
   }, [previewUrls]);
 
+  useEffect(() => () => {
+    if (videoCoverFileUrl) URL.revokeObjectURL(videoCoverFileUrl);
+  }, [videoCoverFileUrl]);
+
   useEffect(() => {
-    if (!previewUrl || mediaKind !== "video") {
-      setVideoPreviewPoster("");
-      return;
-    }
+    let cancelled = false;
+    let croppedUrl = "";
+    if (!videoCoverFile || !videoCoverCropArea) return;
+    void cropCoverImage(videoCoverFile, videoCoverCropArea).then((croppedFile) => {
+      croppedUrl = URL.createObjectURL(croppedFile);
+      if (cancelled) URL.revokeObjectURL(croppedUrl);
+      else setVideoCoverCropPreview({ file: videoCoverFile, area: videoCoverCropArea, url: croppedUrl });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+      if (croppedUrl) URL.revokeObjectURL(croppedUrl);
+    };
+  }, [videoCoverFile, videoCoverCropArea]);
+
+  const videoCoverCroppedUrl = videoCoverCropPreview?.file === videoCoverFile &&
+    videoCoverCropPreview.area === videoCoverCropArea
+    ? videoCoverCropPreview.url
+    : "";
+
+  useEffect(() => {
+    if (!previewUrl || mediaKind !== "video") return;
 
     let cancelled = false;
     let posterUrl = "";
@@ -143,6 +187,11 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       }, "image/jpeg", 0.82);
     };
     const seekToPreviewFrame = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        setVideoDuration(video.duration);
+        setVideoTrimEnd((current) => current > 0 ? Math.min(current, video.duration) : video.duration);
+        setVideoCoverTime((current) => current > 0 ? Math.min(current, video.duration) : Math.min(1, video.duration));
+      }
       if (video.videoWidth && video.videoHeight) {
         const sourceAspectRatio = video.videoWidth / video.videoHeight;
         setVideoSourceDimensions({ width: video.videoWidth, height: video.videoHeight });
@@ -155,7 +204,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       if (Number.isFinite(video.duration) && video.duration > 0.2) {
         video.addEventListener("seeked", captureFrame, { once: true });
         try {
-          video.currentTime = Math.min(1, video.duration * 0.1);
+          video.currentTime = Math.min(videoCoverTime || 1, video.duration - 0.05);
         } catch {
           video.removeEventListener("seeked", captureFrame);
           video.addEventListener("loadeddata", captureFrame, { once: true });
@@ -174,7 +223,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       video.load();
       if (posterUrl) URL.revokeObjectURL(posterUrl);
     };
-  }, [mediaKind, previewUrl]);
+  }, [mediaKind, previewUrl, videoCoverTime]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -210,15 +259,16 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     setMultiImageCrops(selectedFiles.map(() => defaultImageCropState()));
     setActiveMediaIndex(0);
     setImagePreviewMode("feed");
-    setVideoPreviewMode("feed");
     setVideoPreviewAspectRatio(16 / 9);
+    setVideoPreviewPoster("");
     setVideoPreviewError(false);
     setVideoSourceDimensions(null);
-    setVideoCropMediaDimensions(null);
-    setVideoCropAspect(4 / 5);
-    setVideoCropPosition({ x: 0, y: 0 });
-    setVideoCropZoom(1);
-    setVideoCropArea(null);
+    setVideoDuration(0);
+    setVideoCoverTime(0);
+    setVideoTrimStart(0);
+    setVideoTrimEnd(0);
+    setVideoCoverFile(null);
+    setVideoCoverFileUrl("");
     setCropAspect(4 / 5);
     setCropPosition({ x: 0, y: 0 });
     setCropZoom(1);
@@ -296,7 +346,15 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     event.preventDefault();
     setError(null);
 
-    const nextMediaError = mediaFiles.length ? mediaError : "Choose a photo or video to upload.";
+    const invalidVideoEdit = mediaKind === "video" && videoDuration > 0 && (
+      videoTrimStart >= videoTrimEnd ||
+      videoTrimEnd > videoDuration ||
+      videoCoverTime < videoTrimStart ||
+      videoCoverTime > videoTrimEnd
+    );
+    const nextMediaError = mediaFiles.length
+      ? mediaError || (invalidVideoEdit ? "Choose a valid trim range and cover frame." : null)
+      : "Choose a photo or video to upload.";
     const nextCaptionError = !caption.trim()
       ? null
       : caption.length > POST_CAPTION_MAX_LENGTH
@@ -320,13 +378,16 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             width: cropArea.width,
             height: cropArea.height,
             aspectRatio: cropAspect,
-          } satisfies CropInstruction : mediaKind === "video" && videoCropArea && !videoPreviewError ? {
-            x: videoCropArea.x * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.width / videoCropMediaDimensions.width : 1),
-            y: videoCropArea.y * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.height / videoCropMediaDimensions.height : 1),
-            width: videoCropArea.width * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.width / videoCropMediaDimensions.width : 1),
-            height: videoCropArea.height * (videoSourceDimensions && videoCropMediaDimensions ? videoSourceDimensions.height / videoCropMediaDimensions.height : 1),
-            aspectRatio: videoCropAspect,
           } satisfies CropInstruction : undefined,
+          videoEdit: mediaKind === "video" ? {
+            trimStart: videoTrimStart,
+            trimEnd: videoTrimEnd,
+            coverTime: videoCoverTime,
+            soundEnabled: true,
+          } : undefined,
+          videoCoverFile: videoCoverFile && videoCoverCropArea
+            ? await cropCoverImage(videoCoverFile, videoCoverCropArea)
+            : undefined,
           mediaCrops: isMultiImage ? multiImageCrops.map((crop) => crop.area ? {
             x: crop.area.x,
             y: crop.area.y,
@@ -413,101 +474,127 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
           {previewUrl && media && (
             mediaKind === "video" ? (
               <div className="create-post-video-upload-preview">
-                <div className="post-crop-editor">
-                  <div className="post-crop-ratios" role="group" aria-label="Video crop ratio">
-                    {([{ label: "1:1", ratio: 1 }, { label: "4:5", ratio: 4 / 5 }, { label: "1.91:1", ratio: 1.91 }]).map((option) => (
-                      <button
-                        key={option.label}
-                        className={videoCropAspect === option.ratio ? "selected" : ""}
-                        type="button"
-                        aria-pressed={videoCropAspect === option.ratio}
-                        onClick={() => {
-                          setVideoCropAspect(option.ratio);
-                          setVideoCropPosition({ x: 0, y: 0 });
-                          setVideoCropZoom(1);
-                          setVideoCropArea(null);
-                        }}
-                      >
-                        {option.label}{option.ratio === 4 / 5 ? " · Default" : ""}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="post-crop-live-model" aria-live="polite">
-                    <span className="field-label">{videoPreviewMode === "feed" ? "Feed video preview" : "Profile grid video preview"}</span>
-                    <div
-                      className={`post-crop-stage video-crop-stage${videoPreviewMode === "profile-grid" ? " post-crop-stage-grid" : ""}`}
-                      style={{
-                        aspectRatio: videoPreviewMode === "profile-grid" ? "3 / 4" : videoCropAspect,
-                        width: videoPreviewMode === "profile-grid"
-                          ? "min(100%, 315px, calc(54dvh * 0.75))"
-                          : `min(100%, 500px, calc(54dvh * ${videoCropAspect}))`,
-                      }}
-                    >
-                      {videoPreviewError && !videoPreviewPoster ? (
+                <div className="video-edit-preview">
+                  <div className="post-crop-stage video-edit-player" style={{ aspectRatio: String(videoPreviewAspectRatio) }}>
+                      {videoPreviewError && (videoCoverFileUrl || videoPreviewPoster) ? (
+                        <img src={videoCoverCroppedUrl || videoCoverFileUrl || videoPreviewPoster} alt="Video preview" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                      ) : videoPreviewError ? (
                         <div className="upload-video-preview-fallback" role="status">
                           This codec can’t preview in your browser. It will be converted for playback after upload.
                         </div>
                       ) : (
-                        <Cropper
-                          {...(videoPreviewError ? { image: videoPreviewPoster } : { video: previewUrl })}
-                          crop={videoCropPosition}
-                          zoom={videoCropZoom}
-                          aspect={videoPreviewMode === "profile-grid" ? 3 / 4 : videoCropAspect}
-                          mediaProps={videoPreviewError ? {} : {
-                            controls: true,
-                            playsInline: true,
-                            muted: true,
-                            preload: "metadata",
-                            poster: videoPreviewPoster || undefined,
-                            onError: () => setVideoPreviewError(true),
-                            onCanPlay: () => setVideoPreviewError(false),
-                          }}
-                          onCropChange={(position) => {
-                            setVideoCropPosition(position);
-                          }}
-                          onZoomChange={(zoom) => {
-                            setVideoCropZoom(zoom);
-                          }}
-                          onCropComplete={(_, area) => {
-                            if (!videoPreviewError && videoPreviewMode === "feed") setVideoCropArea(area);
-                          }}
-                          onMediaLoaded={(size) => setVideoCropMediaDimensions({ width: size.naturalWidth, height: size.naturalHeight })}
-                          restrictPosition
+                        <video
+                          ref={videoElementRef}
+                          src={previewUrl}
+                          controls
+                          playsInline
+                          muted={false}
+                          preload="metadata"
+                          poster={videoCoverCroppedUrl || videoCoverFileUrl || videoPreviewPoster || undefined}
+                          onError={() => setVideoPreviewError(true)}
+                          onCanPlay={() => setVideoPreviewError(false)}
+                          style={{ width: "100%", height: "100%", objectFit: "contain" }}
                         />
                       )}
-                    </div>
                   </div>
-                  <label className="post-crop-zoom">
-                    Zoom <input type="range" min={1} max={3} step={0.01} value={videoCropZoom} onChange={(event) => setVideoCropZoom(Number(event.target.value))} />
-                  </label>
-                </div>
-                <div className="post-crop-previews" role="group" aria-label="Choose video preview">
-                  {([
-                    { label: "Feed", detail: "Full video", mode: "feed" },
-                    { label: "Profile grid", detail: "3:4 grid crop", mode: "profile-grid" },
-                  ] as const).map((preview) => (
-                    <button
-                      key={preview.mode}
-                      className={`post-crop-preview${videoPreviewMode === preview.mode ? " selected" : ""}`}
-                      type="button"
-                      aria-pressed={videoPreviewMode === preview.mode}
-                      aria-label={`${preview.label}: ${preview.detail}`}
-                      onClick={() => setVideoPreviewMode(preview.mode)}
-                    >
-                      <span>{preview.label}</span>
-                      <span
-                        className="post-crop-preview-image"
-                        style={{ aspectRatio: preview.mode === "profile-grid" ? "3 / 4" : String(videoPreviewAspectRatio) }}
-                      >
-                        {videoPreviewPoster ? (
-                          <img src={videoPreviewPoster} alt="" style={{ transform: `scale(${videoCropZoom})` }} />
-                        ) : (
-                          <span className="video-preview-placeholder" aria-hidden="true">▶</span>
-                        )}
-                      </span>
-                      <span className="post-crop-preview-detail">{preview.detail}</span>
-                    </button>
-                  ))}
+                  <aside className="video-edit-controls">
+                    <section className="video-edit-control-section">
+                      <div className="video-edit-section-heading">
+                        <h3>Cover photo</h3>
+                        <label className="video-cover-file-picker">
+                          Select from computer
+                          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = "";
+                            if (!file) return;
+                            const coverError = getPostMediaError(file);
+                            if (coverError || getPostMediaType(file) !== "image") {
+                              setMediaError(coverError || "Choose a JPG, PNG, or WebP cover image up to 10 MB.");
+                              return;
+                            }
+                            setMediaError(null);
+                            setVideoCoverFile(file);
+                            setVideoCoverFileUrl(URL.createObjectURL(file));
+                            setVideoCoverCropPosition({ x: 0, y: 0 });
+                            setVideoCoverCropZoom(1);
+                            setVideoCoverCropArea(null);
+                          }} />
+                        </label>
+                      </div>
+                      {videoCoverFileUrl ? (
+                        <>
+                          <div className="video-cover-crop-stage">
+                            <Cropper
+                              image={videoCoverFileUrl}
+                              crop={videoCoverCropPosition}
+                              zoom={videoCoverCropZoom}
+                              aspect={videoPreviewAspectRatio}
+                              onCropChange={(position) => {
+                                setVideoCoverCropPosition(position);
+                                setVideoCoverCropArea(null);
+                              }}
+                              onZoomChange={(zoom) => {
+                                setVideoCoverCropZoom(zoom);
+                                setVideoCoverCropArea(null);
+                              }}
+                              onCropComplete={(_, area) => setVideoCoverCropArea(area)}
+                              restrictPosition
+                            />
+                          </div>
+                          <label className="video-edit-slider-label">
+                            Adjust cover
+                            <input type="range" min={1} max={3} step={0.01} value={videoCoverCropZoom} onChange={(event) => {
+                              setVideoCoverCropZoom(Number(event.target.value));
+                              setVideoCoverCropArea(null);
+                            }} />
+                          </label>
+                        </>
+                      ) : (
+                        <div className="video-cover-filmstrip" aria-hidden="true">
+                          {videoPreviewPoster && <img src={videoPreviewPoster} alt="" />}
+                        </div>
+                      )}
+                      <label className="video-edit-slider-label">
+                        Select a frame
+                        <input
+                          type="range"
+                          min={videoTrimStart}
+                          max={Math.max(videoTrimStart + 0.1, videoTrimEnd)}
+                          step="0.1"
+                          value={Math.min(videoCoverTime, Math.max(videoTrimStart + 0.1, videoTrimEnd))}
+                          disabled={!videoDuration}
+                          onChange={(event) => {
+                            const selectedTime = Number(event.target.value);
+                            setVideoCoverTime(selectedTime);
+                            if (videoElementRef.current) videoElementRef.current.currentTime = selectedTime;
+                          }}
+                        />
+                      </label>
+                    </section>
+                    <section className="video-edit-control-section">
+                      <h3>Trim</h3>
+                      <div className="video-cover-filmstrip video-trim-filmstrip" aria-hidden="true">
+                        {videoPreviewPoster && [0, 1, 2, 3, 4].map((index) => <img key={index} src={videoPreviewPoster} alt="" />)}
+                      </div>
+                      <label className="video-edit-slider-label">
+                        Start · {videoTrimStart.toFixed(1)}s
+                        <input type="range" min="0" max={videoDuration || 1} step="0.1" value={videoTrimStart} disabled={!videoDuration} onChange={(event) => {
+                          const start = Math.min(Number(event.target.value), videoTrimEnd - 0.1);
+                          setVideoTrimStart(Math.max(0, start));
+                          setVideoCoverTime((current) => Math.max(current, start));
+                        }} />
+                      </label>
+                      <label className="video-edit-slider-label">
+                        End · {videoTrimEnd.toFixed(1)}s
+                        <input type="range" min="0.1" max={videoDuration || 1} step="0.1" value={videoTrimEnd || 0.1} disabled={!videoDuration} onChange={(event) => {
+                          const end = Math.max(Number(event.target.value), videoTrimStart + 0.1);
+                          setVideoTrimEnd(Math.min(videoDuration, end));
+                          setVideoCoverTime((current) => Math.min(current, end));
+                        }} />
+                      </label>
+                      <div className="video-edit-time-labels"><span>0s</span><span>{videoDuration.toFixed(1)}s</span></div>
+                    </section>
+                  </aside>
                 </div>
               </div>
             ) : mediaKind === "image" ? (
@@ -709,7 +796,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
             <button
               className="button button-primary"
               type="submit"
-              disabled={isSubmitting || !mediaFiles.length || (mediaKind === "image" && mediaFiles.length === 1 && !cropArea) || (mediaKind === "video" && !videoPreviewError && !videoCropArea)}
+              disabled={isSubmitting || !mediaFiles.length || (mediaKind === "image" && mediaFiles.length === 1 && !cropArea) || (mediaKind === "video" && (!videoSourceDimensions || Boolean(videoCoverFile && !videoCoverCropArea)))}
             >
               {isSubmitting ? (uploadProgress >= 100 ? "Creating your post…" : "Uploading…") : "Publish post"}
             </button>

@@ -46,6 +46,12 @@ export interface PostRecord {
   processingStatus?: MediaProcessingStatus;
   processingError?: string;
   crop?: { x: number; y: number; width: number; height: number; aspectRatio: number };
+  videoTrimStart?: number;
+  videoTrimEnd?: number;
+  videoCoverTime?: number;
+  videoSoundEnabled?: boolean;
+  videoCoverOriginalUrl?: string;
+  videoCoverOriginalPublicId?: string;
   title?: string;
   caption: string;
   hashtags: string[];
@@ -126,6 +132,12 @@ const postSchema = new Schema<PostRecord>(
       height: { type: Number, min: 1 },
       aspectRatio: { type: Number, min: 0.01 },
     },
+    videoTrimStart: { type: Number, min: 0 },
+    videoTrimEnd: { type: Number, min: 0 },
+    videoCoverTime: { type: Number, min: 0 },
+    videoSoundEnabled: { type: Boolean, default: true },
+    videoCoverOriginalUrl: { type: String, trim: true, maxlength: 2048 },
+    videoCoverOriginalPublicId: { type: String, trim: true, maxlength: 255 },
     title: {
       type: String,
       trim: true,

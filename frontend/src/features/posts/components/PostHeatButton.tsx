@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Flame } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
+import { useAuth } from "../../auth/hooks/useAuth";
 import { postsApi } from "../posts.api";
 import type { Post } from "../posts.api";
 
@@ -10,6 +11,8 @@ interface Props {
 }
 
 export function PostHeatButton({ post, onUpdated }: Props) {
+  const { user } = useAuth();
+  const isOwnPost = user?.id === post.author.id;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +37,8 @@ export function PostHeatButton({ post, onUpdated }: Props) {
         aria-pressed={post.isLiked}
         aria-label={`${post.isLiked ? "Remove Heat from" : "Add Heat to"} post. ${post.engagementCredits} Heat`}
         onClick={toggleHeat}
-        disabled={busy}
+        disabled={busy || (isOwnPost && !post.isLiked)}
+        title={isOwnPost ? "You can’t add Heat to your own post" : undefined}
       >
         <Flame aria-hidden="true" />
         {post.engagementCredits} Heat

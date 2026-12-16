@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Flame } from "lucide-react";
 import { useAuth } from "../../auth/hooks/useAuth";
@@ -26,6 +26,9 @@ export function ProfilePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { userId } = useParams<{ userId: string }>();
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
   const previousPath = (location.state as { from?: unknown } | null)?.from;
   const previousProfilePath =
     typeof previousPath === "string" &&

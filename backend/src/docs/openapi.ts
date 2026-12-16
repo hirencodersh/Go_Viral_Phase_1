@@ -655,7 +655,7 @@
         tags: ["Posts"],
         summary: "Edit a post",
         description:
-          "Updates the title and caption of an active post owned by the authenticated user.",
+          "Updates the title and caption of an active post owned by the authenticated user. Video posts can also replace their video with a verified upload; replacement requires copyright confirmation and returns while media processing runs.",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }],
         requestBody: {
           required: true,
@@ -663,13 +663,23 @@
             "application/json": {
               schema: {
                 type: "object",
-                required: ["title", "caption"],
                 properties: {
                   title: { type: "string", minLength: 1, maxLength: 100 },
                   caption: { type: "string", maxLength: 2200 },
-                  mediaUrl: { type: "string", format: "uri" },
-                  mediaPublicId: { type: "string" },
-                  mediaType: { type: "string", enum: ["image", "video"] },
+                  replacementVideo: {
+                    type: "object",
+                    description: "Previously uploaded MP4 or MOV asset for replacing the video's media.",
+                    required: ["mediaUrl", "mediaPublicId"],
+                    properties: {
+                      mediaUrl: { type: "string", format: "uri" },
+                      mediaPublicId: { type: "string" },
+                    },
+                  },
+                  copyrightConfirmed: {
+                    type: "boolean",
+                    enum: [true],
+                    description: "Required when replacementVideo is provided.",
+                  },
                 },
               },
             },
@@ -681,6 +691,29 @@
             content: {
               "application/json": {
                 schema: { $ref: "#/components/schemas/PostResponse" },
+              },
+            },
+          },
+          "202": {
+            description: "Replacement video accepted and processing started.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "message", "data"],
+                  properties: {
+                    success: { type: "boolean" },
+                    message: { type: "string" },
+                    data: {
+                      type: "object",
+                      required: ["post", "processingStatus"],
+                      properties: {
+                        post: { $ref: "#/components/schemas/Post" },
+                        processingStatus: { type: "string", enum: ["VALIDATING", "FAILED"] },
+                      },
+                    },
+                  },
+                },
               },
             },
           },

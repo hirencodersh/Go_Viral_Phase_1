@@ -105,6 +105,8 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
   let mediaUrl: string;
   let videoMetadata: Awaited<ReturnType<typeof verifyUploadedVideo>> | undefined;
   let originalPublicId: string | undefined;
+  let videoCoverOriginalUrl: string | undefined;
+  let videoCoverOriginalPublicId: string | undefined;
   let mediaItems: Array<{ mediaUrl: string; originalUrl: string; originalPublicId: string; crop?: NonNullable<typeof parsed.data.crop> }> | undefined;
   const verifiedImageIds: string[] = [];
 
@@ -153,6 +155,23 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
       parsed.data.mediaUrl
     );
   }
+  if (parsed.data.videoCoverImage) {
+    videoCoverOriginalPublicId = parsed.data.videoCoverImage.mediaPublicId;
+    try {
+      videoCoverOriginalUrl = await verifyUploadedAsset(
+        req.auth.userId,
+        "post-image",
+        parsed.data.videoCoverImage.mediaPublicId,
+        parsed.data.videoCoverImage.mediaUrl
+      );
+    } catch (error) {
+      await Promise.all([
+        originalPublicId && destroyUploadedAsset(originalPublicId, parsed.data.mediaType, "authenticated"),
+        destroyUploadedAsset(videoCoverOriginalPublicId, "image", "authenticated"),
+      ].filter(Boolean));
+      throw error;
+    }
+  }
   const clientIp = getClientIp(req);
   let post: Awaited<ReturnType<typeof postService.createPost>>;
   try {
@@ -165,6 +184,9 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
       ...(videoMetadata ? { videoMetadata } : {}),
       ...(originalPublicId ? { originalPublicId } : {}),
       crop: parsed.data.crop,
+      videoEdit: parsed.data.videoEdit,
+      videoCoverOriginalUrl,
+      videoCoverOriginalPublicId,
       title: parsed.data.title,
       caption: parsed.data.caption,
       rightsAttestation: {
@@ -179,7 +201,7 @@ export const createPost: RequestHandler = asyncHandler(async (req, res) => {
     await Promise.all((mediaItems?.length
       ? verifiedImageIds.map((id) => destroyUploadedAsset(id, "image", "authenticated"))
       : originalPublicId
-        ? [destroyUploadedAsset(originalPublicId, parsed.data.mediaType, "authenticated")]
+        ? [destroyUploadedAsset(originalPublicId, parsed.data.mediaType, "authenticated"), ...(videoCoverOriginalPublicId ? [destroyUploadedAsset(videoCoverOriginalPublicId, "image", "authenticated")] : [])]
         : []).map((cleanup) => Promise.resolve(cleanup)));
     throw error;
   }
@@ -287,11 +309,99 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
     caption: parsed.data.caption,
   };
 
-  const post = await postService.updatePost(
-    req.params.postId,
-    req.auth.userId,
-    input
-  );
+  if (parsed.data.replacementVideo) {
+    if (!/^[a-f\d]{24}$/i.test(req.params.postId)) {
+      throw new AppError(400, "Invalid post ID");
+    }
+    const replacement = parsed.data.replacementVideo;
+    const current = await Post.findOne({
+      _id: req.params.postId,
+      author: req.auth.userId,
+      status: "active",
+    }).select("mediaType originalPublicId videoCoverOriginalPublicId processedPublicId profileGridPublicId posterPublicId");
+    if (!current) {
+      await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
+      throw new AppError(404, "Post not found");
+    }
+    if (current.mediaType !== "video") {
+      await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
+      throw new AppError(400, "Only video posts can be replaced with another video");
+    }
+
+    let replacementCommitted = false;
+    let post: Awaited<ReturnType<typeof postService.updatePost>>;
+    try {
+      const video = await verifyUploadedVideo(
+        req.auth.userId,
+        replacement.mediaPublicId,
+        replacement.mediaUrl
+      );
+      if (video.width && video.height) {
+        const aspectRatio = video.width / video.height;
+        if (aspectRatio < 9 / 16 || aspectRatio > 1.91) {
+          throw new AppError(400, "Please upload a video between landscape 1.91:1 and vertical 9:16");
+        }
+      }
+      input.replacementVideo = {
+        mediaUrl: video.playbackUrl,
+        originalUrl: video.originalUrl,
+        originalPublicId: replacement.mediaPublicId,
+        width: video.width,
+        height: video.height,
+        durationSeconds: video.durationSeconds,
+        format: video.format,
+      };
+      input.rightsAttestation = {
+        userId: req.auth.userId,
+        timestamp: new Date(),
+        ip: getClientIp(req),
+        textVersion: COPYRIGHT_TEXT,
+      };
+      post = await postService.updatePost(req.params.postId, req.auth.userId, input);
+      replacementCommitted = true;
+    } catch (error) {
+      if (!replacementCommitted) {
+        await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
+      }
+      throw error;
+    }
+
+    await Promise.all([
+      current.originalPublicId && destroyUploadedAsset(current.originalPublicId, "video", "authenticated"),
+      current.videoCoverOriginalPublicId && destroyUploadedAsset(current.videoCoverOriginalPublicId, "image", "authenticated"),
+      current.processedPublicId && destroyUploadedAsset(current.processedPublicId, "video"),
+      current.profileGridPublicId && destroyUploadedAsset(current.profileGridPublicId, "image"),
+      current.posterPublicId && destroyUploadedAsset(current.posterPublicId, "image"),
+    ].filter(Boolean));
+
+    let processingStatus = "VALIDATING";
+    try {
+      await enqueueMediaProcessing(post.id);
+    } catch (error) {
+      processingStatus = "FAILED";
+      await Post.updateOne({ _id: post.id, author: req.auth.userId, status: "processing" }, {
+        $set: { processingStatus, processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE },
+      });
+      console.error("Could not enqueue replacement video:", error instanceof Error ? error.message : "Unknown queue error");
+    }
+    res.status(202).json({
+      success: true,
+      message: processingStatus === "FAILED"
+        ? "Replacement video uploaded but processing could not start"
+        : "Replacement video uploaded; processing has started",
+      data: {
+        post: postForResponse({
+          ...post,
+          processingStatus,
+          ...(processingStatus === "FAILED" ? { processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE } : {}),
+        }, req),
+        processingStatus,
+      },
+    });
+    return;
+  }
+
+  const post = await postService.updatePost(req.params.postId, req.auth.userId, input);
   res.status(200).json({
     success: true,
     message: "Post updated successfully",
@@ -302,11 +412,12 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
 export const deletePost: RequestHandler = asyncHandler(async (req, res) => {
   if (!req.auth) throw new AppError(401, "Authentication required");
 
-  const media = await Post.findById(req.params.postId).select("author status originalPublicId processedPublicId profileGridPublicId posterPublicId mediaType");
+  const media = await Post.findById(req.params.postId).select("author status originalPublicId videoCoverOriginalPublicId processedPublicId profileGridPublicId posterPublicId mediaType");
   await postService.deletePost(req.params.postId, req.auth.userId);
   if (media && media.author.toString() === req.auth.userId) {
     await Promise.all([
       media.originalPublicId && destroyUploadedAsset(media.originalPublicId, media.mediaType, "authenticated"),
+      media.videoCoverOriginalPublicId && destroyUploadedAsset(media.videoCoverOriginalPublicId, "image", "authenticated"),
       media.processedPublicId && destroyUploadedAsset(media.processedPublicId, media.mediaType),
       media.profileGridPublicId && destroyUploadedAsset(media.profileGridPublicId, "image"),
       media.posterPublicId && destroyUploadedAsset(media.posterPublicId, "image"),

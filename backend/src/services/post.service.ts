@@ -14,6 +14,9 @@ interface CreatePostInput {
   videoMetadata?: { width?: number; height?: number; durationSeconds?: number; format: string };
   originalPublicId?: string;
   crop?: { x: number; y: number; width: number; height: number; aspectRatio: number };
+  videoEdit?: { trimStart: number; trimEnd: number; coverTime: number; soundEnabled: boolean };
+  videoCoverOriginalUrl?: string;
+  videoCoverOriginalPublicId?: string;
   title?: string;
   caption: string;
   rightsAttestation?: {
@@ -27,8 +30,21 @@ interface CreatePostInput {
 interface UpdatePostInput {
   title?: string;
   caption: string;
-  mediaUrl?: string;
-  mediaType?: PostMediaType;
+  rightsAttestation?: {
+    userId: string;
+    timestamp: Date;
+    ip: string;
+    textVersion: string;
+  };
+  replacementVideo?: {
+    mediaUrl: string;
+    originalUrl: string;
+    originalPublicId: string;
+    width?: number;
+    height?: number;
+    durationSeconds?: number;
+    format: string;
+  };
 }
 
 interface PopulatedAuthor {
@@ -60,6 +76,7 @@ interface PostEntry {
   }>;
   profileGridUrl?: string;
   posterUrl?: string;
+  videoCoverOriginalUrl?: string;
   width?: number;
   height?: number;
   aspectRatio?: number;
@@ -147,6 +164,7 @@ const toPostEntry = (post: {
   mediaItems?: PostMediaItemRecord[];
   profileGridUrl?: string;
   posterUrl?: string;
+  videoCoverOriginalUrl?: string;
   width?: number;
   height?: number;
   aspectRatio?: number;
@@ -180,7 +198,7 @@ const toPostEntry = (post: {
       format: item.format,
     })),
     profileGridUrl: post.profileGridUrl,
-    posterUrl: post.posterUrl,
+    posterUrl: post.posterUrl || post.videoCoverOriginalUrl,
     width: post.width,
     height: post.height,
     aspectRatio: post.aspectRatio,
@@ -269,6 +287,16 @@ export const postService = {
         originalPublicId: input.originalPublicId,
         originalUrl: input.mediaUrl,
         crop: input.crop,
+      ...(input.videoEdit ? {
+        videoTrimStart: input.videoEdit.trimStart,
+        videoTrimEnd: input.videoEdit.trimEnd,
+        videoCoverTime: input.videoEdit.coverTime,
+        videoSoundEnabled: input.videoEdit.soundEnabled,
+      } : {}),
+      ...(input.videoCoverOriginalUrl && input.videoCoverOriginalPublicId ? {
+        videoCoverOriginalUrl: input.videoCoverOriginalUrl,
+        videoCoverOriginalPublicId: input.videoCoverOriginalPublicId,
+      } : {}),
       } : {}),
       ...(hasOriginalMedia ? {
         processingStatus: input.publishImmediately ? "VALIDATING" : "UPLOADING",
@@ -303,13 +331,56 @@ export const postService = {
       hashtags: extractHashtags(input.caption),
     };
     if (input.title !== undefined) $set.title = input.title;
+    if (input.rightsAttestation) {
+      $set.rightsAttestation = {
+        userId: new Types.ObjectId(input.rightsAttestation.userId),
+        timestamp: input.rightsAttestation.timestamp,
+        ip: input.rightsAttestation.ip,
+        textVersion: input.rightsAttestation.textVersion,
+      };
+    }
+    const $unset: Record<string, 1> = {};
+    if (input.replacementVideo) {
+      const video = input.replacementVideo;
+      Object.assign($set, {
+        mediaUrl: video.mediaUrl,
+        mediaType: "video",
+        originalUrl: video.originalUrl,
+        originalPublicId: video.originalPublicId,
+        processingStatus: "VALIDATING",
+        processingError: "",
+        status: "processing",
+        videoTrimStart: 0,
+        videoSoundEnabled: true,
+        ...(video.width ? { width: video.width } : {}),
+        ...(video.height ? { height: video.height } : {}),
+        ...(video.durationSeconds ? { durationSeconds: video.durationSeconds, videoTrimEnd: video.durationSeconds } : {}),
+        ...(video.format ? { format: video.format } : {}),
+      });
+      Object.assign($unset, {
+        processedUrl: 1,
+        processedPublicId: 1,
+        profileGridUrl: 1,
+        profileGridPublicId: 1,
+        posterUrl: 1,
+        posterPublicId: 1,
+        videoCoverOriginalUrl: 1,
+        videoCoverOriginalPublicId: 1,
+        videoCoverTime: 1,
+        crop: 1,
+        ...(video.width ? {} : { width: 1 }),
+        ...(video.height ? {} : { height: 1 }),
+        ...(video.durationSeconds ? {} : { durationSeconds: 1, videoTrimEnd: 1 }),
+        ...(video.format ? {} : { format: 1 }),
+      });
+    }
     const post = await Post.findOneAndUpdate(
       {
         _id: getPostId(postId),
         author: new Types.ObjectId(authorId),
         status: "active",
       },
-      { $set },
+      { $set, ...(Object.keys($unset).length ? { $unset } : {}) },
       { new: true, runValidators: true }
     ).populate<{ author: PopulatedAuthor | null }>(authorPopulation);
 
@@ -325,11 +396,14 @@ export const postService = {
   ): Promise<{ isLiked: boolean; engagementCredits: number }> {
     const postObjectId = getPostId(postId);
     const userObjectId = getUserId(userId);
-    const post = await Post.findOne({
-      _id: postObjectId,
-      status: "active",
-    }).select("engagementCredits");
+    const post = await Post.findOne({ _id: postObjectId }).select("author status engagementCredits");
     if (!post) throw new AppError(404, "Post not found");
+    if (post.status && post.status !== "active") {
+      throw new AppError(409, "This post is still being processed and cannot receive Heat yet");
+    }
+    if (isLiked && post.author?.toString() === userObjectId.toString()) {
+      throw new AppError(403, "You cannot add Heat to your own post");
+    }
 
     if (isLiked) {
       try {
@@ -377,7 +451,12 @@ export const postService = {
   },
 
   async getFeed(viewerId: string): Promise<PostEntry[]> {
-    const posts = await Post.find({ status: "active" })
+    const posts = await Post.find({
+      $or: [
+        { status: "active" },
+        { author: new Types.ObjectId(viewerId), status: "processing" },
+      ],
+    })
       .sort({ createdAt: -1, _id: -1 })
       .limit(50)
       .populate<{ author: PopulatedAuthor | null }>(authorPopulation);

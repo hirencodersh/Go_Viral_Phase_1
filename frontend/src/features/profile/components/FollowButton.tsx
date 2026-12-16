@@ -29,7 +29,8 @@ export function FollowButton({
     setBusy,
   } = useFollowState();
   const isSelf = user?.id === userId;
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ userId: string; message: string } | null>(null);
+  const visibleError = error?.userId === userId ? error.message : null;
   const canFollow = roles.includes("creator");
   const following = !isSelf && (
     followingByUserId.get(userId) ?? isFollowing ?? false
@@ -37,7 +38,6 @@ export function FollowButton({
   const busy = busyUserIds.has(userId);
 
   useEffect(() => {
-    setError(null);
     if (!canFollow || isSelf) return;
 
     void ensureFollowing(userId, isFollowing)
@@ -59,7 +59,7 @@ export function FollowButton({
     } catch (caught) {
       updateFollowing(userId, previous);
       onChanged?.(previous, !previous);
-      setError(getApiErrorMessage(caught));
+      setError({ userId, message: getApiErrorMessage(caught) });
     } finally {
       setBusy(userId, false);
     }
@@ -79,7 +79,7 @@ export function FollowButton({
       >
         {following ? "Following" : "Follow"}
       </button>
-      {error && <span className="follow-button-error" role="alert">{error}</span>}
+      {visibleError && <span className="follow-button-error" role="alert">{visibleError}</span>}
     </span>
   );
 }

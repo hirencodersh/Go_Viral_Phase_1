@@ -94,6 +94,8 @@ export function FollowStateProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// This hook is intentionally exported alongside the provider for this context.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useFollowState() {
   const context = useContext(FollowStateContext);
   if (!context) {

@@ -38,6 +38,16 @@ video {
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {
+  .dashboard-header {
+    grid-template-columns: minmax(150px, 1fr) minmax(220px, 32vw) minmax(180px, 1fr);
+    column-gap: 16px;
+    padding-inline: 24px;
+  }
+
+  .header-account-name {
+    max-width: 110px;
+  }
+
   .dashboard-layout {
     width: calc(100% - 48px);
     grid-template-columns: minmax(0, 1fr);

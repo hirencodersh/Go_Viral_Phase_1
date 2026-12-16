@@ -1,15 +1,18 @@
 import {
   useEffect,
   useState,
+  type ChangeEvent,
   type FormEvent,
 } from "react";
 import { X } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
+import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
 import {
   POST_CAPTION_MAX_LENGTH,
   postsApi,
   type Post,
 } from "../posts.api";
+import { getPostMediaError, getPostMediaType } from "../postMedia";
 import { VideoPlayer } from "./VideoPlayer";
 
 interface Props {
@@ -19,10 +22,20 @@ interface Props {
 }
 
 export function EditPostModal({ post, onClose, onUpdated }: Props) {
+  useBodyScrollLock();
   const [caption, setCaption] = useState(post.caption);
+  const [replacementVideo, setReplacementVideo] = useState<File | null>(null);
+  const [replacementVideoUrl, setReplacementVideoUrl] = useState("");
+  const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!replacementVideoUrl) return;
+    return () => URL.revokeObjectURL(replacementVideoUrl);
+  }, [replacementVideoUrl]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -45,6 +58,21 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     setCaptionError(null);
   };
 
+  const handleVideoChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const fileError = getPostMediaError(file);
+    if (fileError || getPostMediaType(file) !== "video") {
+      setMediaError(fileError || "Choose an MP4 or MOV video up to 500 MB.");
+      return;
+    }
+    setMediaError(null);
+    setReplacementVideo(file);
+    setReplacementVideoUrl(URL.createObjectURL(file));
+    setCopyrightConfirmed(false);
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitError(null);
@@ -57,11 +85,17 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     setCaptionError(nextCaptionError);
 
     if (nextCaptionError) return;
+    if (replacementVideo && !copyrightConfirmed) {
+      setMediaError("Confirm that you own the rights to this video before uploading it.");
+      return;
+    }
 
     setIsSaving(true);
     try {
       const updatedPost = await postsApi.updatePost(post.id, {
         caption: caption.trim(),
+        replacementVideo: replacementVideo || undefined,
+        copyrightConfirmed: replacementVideo && copyrightConfirmed ? true : undefined,
       });
       onUpdated(updatedPost);
       onClose();
@@ -106,11 +140,42 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
         <form className="create-post-form" onSubmit={submit}>
           <div className="create-post-preview">
             {post.mediaType === "video" ? (
-              <VideoPlayer src={post.mediaUrl} />
+              replacementVideoUrl ? (
+                <video className="edit-replacement-video" src={replacementVideoUrl} controls playsInline preload="metadata" />
+              ) : (
+                <VideoPlayer src={post.mediaUrl} poster={post.posterUrl} aspectRatio={post.aspectRatio} />
+              )
             ) : (
               <img src={post.mediaUrl} alt="Post media" />
             )}
           </div>
+
+          {post.mediaType === "video" && (
+            <div className="edit-replacement-controls">
+              <label className="button button-secondary edit-video-picker">
+                {replacementVideo ? "Choose another video" : "Select a different video"}
+                <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={handleVideoChange} disabled={isSaving} />
+              </label>
+              {replacementVideo && (
+                <>
+                  <span className="edit-video-filename" title={replacementVideo.name}>{replacementVideo.name}</span>
+                  <label className="edit-video-copyright">
+                    <input
+                      type="checkbox"
+                      checked={copyrightConfirmed}
+                      onChange={(event) => {
+                        setCopyrightConfirmed(event.target.checked);
+                        setMediaError(null);
+                      }}
+                      disabled={isSaving}
+                    />
+                    <span>I own all rights to the audio, visuals, and content in this video.</span>
+                  </label>
+                </>
+              )}
+              {mediaError && <span className="field-error" role="alert">{mediaError}</span>}
+            </div>
+          )}
 
           <label className="field-group">
             <span className="field-label">Caption (optional)</span>
@@ -155,7 +220,7 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
               type="submit"
               disabled={isSaving}
             >
-              {isSaving ? "Saving…" : "Save changes"}
+              {isSaving ? (replacementVideo ? "Uploading video…" : "Saving…") : "Save changes"}
             </button>
           </div>
         </form>

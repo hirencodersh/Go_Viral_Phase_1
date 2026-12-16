@@ -25,6 +25,13 @@ export const createPostSchema = z.object({
     height: z.number().finite().positive(),
     aspectRatio: z.number().finite().positive(),
   }).strict().optional(),
+  videoEdit: z.object({
+    trimStart: z.number().finite().min(0),
+    trimEnd: z.number().finite().positive(),
+    coverTime: z.number().finite().min(0),
+    soundEnabled: z.boolean(),
+  }).strict().optional(),
+  videoCoverImage: uploadedAssetSchema.optional(),
   copyrightConfirmed: z.literal(true, {
     error: "Copyright confirmation is required",
   }),
@@ -46,12 +53,31 @@ export const createPostSchema = z.object({
   if (Boolean(input.mediaUrl) !== Boolean(input.mediaPublicId)) {
     context.addIssue({ code: "custom", path: ["mediaPublicId"], message: "A media URL and public ID must be provided together" });
   }
+  if (input.videoEdit && input.mediaType !== "video") {
+    context.addIssue({ code: "custom", path: ["videoEdit"], message: "Video editing options require a video upload" });
+  }
+  if (input.videoCoverImage && input.mediaType !== "video") {
+    context.addIssue({ code: "custom", path: ["videoCoverImage"], message: "A custom cover image requires a video upload" });
+  }
+  if (input.videoEdit && (input.videoEdit.trimStart >= input.videoEdit.trimEnd || input.videoEdit.coverTime < input.videoEdit.trimStart || input.videoEdit.coverTime > input.videoEdit.trimEnd)) {
+    context.addIssue({ code: "custom", path: ["videoEdit"], message: "Choose a valid video trim range and cover frame" });
+  }
 });
 
 export const updatePostSchema = z.object({
   title: z.string().trim().max(100).optional(),
   caption: z.string().trim().max(2200).optional().default(""),
-}).strict();
+  replacementVideo: uploadedAssetSchema.optional(),
+  copyrightConfirmed: z.literal(true).optional(),
+}).strict().superRefine((input, context) => {
+  if (input.replacementVideo && !input.copyrightConfirmed) {
+    context.addIssue({
+      code: "custom",
+      path: ["copyrightConfirmed"],
+      message: "Copyright confirmation is required for a replacement video",
+    });
+  }
+});
 
 export const explorePostsQuerySchema = z.object({
   cursor: z.string().max(512).optional(),
