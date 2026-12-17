@@ -13,6 +13,7 @@ import type { HydratedDocument } from "mongoose";
 import { Post, type PostMediaItemRecord, type PostRecord } from "../models/Post";
 import { privateDownloadUrl, uploadProcessedAsset, uploadProcessedFile, destroyUploadedAsset } from "./cloudinary.service";
 import type { MediaProcessingJob } from "./mediaQueue";
+import { buildVideoEncodeArgs, getVideoPosterTimestamp } from "./videoProcessing";
 
 const execFileAsync = promisify(execFile);
 const VIDEO_RATIO_ERROR = "Please upload a video between landscape 1.91:1 and vertical 9:16";
@@ -26,6 +27,40 @@ function originalFormatFromUrl(url: string | undefined): string {
   // JFIF files contain JPEG data. Request and save the standard JPEG format
   // from Cloudinary so both its download endpoint and Sharp can decode it.
   return format === "jfif" ? "jpg" : format;
+}
+
+type CropGeometry = { x: number; y: number; width: number; height: number; aspectRatio: number };
+
+// Hydrated Mongoose subdocuments surface an unset nested crop path as an empty
+// object ({}), which is truthy but has no coordinates. Treat any crop without
+// complete finite geometry as "no crop" so the default centered crop is used
+// instead of NaN geometry.
+function normalizeCrop(crop: unknown): CropGeometry | undefined {
+  if (!crop || typeof crop !== "object") return undefined;
+  const { x, y, width, height, aspectRatio } = crop as Partial<CropGeometry>;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    typeof aspectRatio !== "number" ||
+    ![x, y, width, height, aspectRatio].every(Number.isFinite)
+  ) {
+    return undefined;
+  }
+  return { x, y, width, height, aspectRatio };
+}
+
+function mediaItemToObject(item: PostMediaItemRecord): PostMediaItemRecord {
+  const maybeDocument = item as PostMediaItemRecord & {
+    toObject?: () => PostMediaItemRecord;
+  };
+  // Spreading a Mongoose subdocument directly only copies internal fields,
+  // which would drop originalPublicId/originalUrl/crop on reprocessing.
+  if (typeof maybeDocument.toObject === "function") {
+    return maybeDocument.toObject();
+  }
+  return { ...item };
 }
 
 async function runMediaCommand(executable: string, args: string[], options: Parameters<typeof execFileAsync>[2]) {
@@ -86,7 +121,7 @@ async function download(url: string, destination: string, timeoutMs: number) {
 async function processImage(
   post: MediaPost,
   inputPath: string,
-  crop = post.crop,
+  crop: unknown = post.crop,
   assetSuffix = ""
 ) {
   const oriented = await sharp(inputPath, { limitInputPixels: 100_000_000 }).rotate().toBuffer();
@@ -94,7 +129,8 @@ async function processImage(
   const sourceWidth = metadata.width || 0;
   const sourceHeight = metadata.height || 0;
   if (sourceWidth < 1 || sourceHeight < 1) throw new Error("The selected image is invalid or corrupted");
-  const ratio = crop?.aspectRatio || 4 / 5;
+  const validCrop = normalizeCrop(crop);
+  const ratio = validCrop?.aspectRatio || 4 / 5;
   if (![1, 4 / 5, 1.91].some((allowed) => Math.abs(allowed - ratio) < 0.015)) {
     throw new Error("Choose a supported image crop ratio: 1:1, 4:5, or 1.91:1");
   }
@@ -103,11 +139,11 @@ async function processImage(
   let top = 0;
   let width = sourceWidth;
   let height = sourceHeight;
-  if (crop) {
-    left = Math.round(crop.x);
-    top = Math.round(crop.y);
-    width = Math.round(crop.width);
-    height = Math.round(crop.height);
+  if (validCrop) {
+    left = Math.round(validCrop.x);
+    top = Math.round(validCrop.y);
+    width = Math.round(validCrop.width);
+    height = Math.round(validCrop.height);
     if (left < 0 || top < 0 || width < 1 || height < 1 || left + width > sourceWidth || top + height > sourceHeight || Math.abs(width / height - ratio) > 0.04) {
       throw new Error("The selected image crop is invalid. Please adjust the crop and try again.");
     }
@@ -181,8 +217,15 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
   // Prioritize encoding speed for 1440p/4K originals after they are downscaled
   // to 1080p. This can produce somewhat larger output files than veryfast.
   const encodingPreset = Math.max(displayWidth, displayHeight) > 1920 ? "ultrafast" : "veryfast";
-  console.info(`Media job ${post.id}: encoding video (${Math.round(clipDuration)}s, ${displayWidth}x${displayHeight}, ${encodingPreset})`);
-  await runMediaCommand(ffmpegExecutable, ["-y", "-i", inputPath, "-ss", trimStart.toFixed(3), "-t", clipDuration.toFixed(3), "-map", "0:v:0", ...(post.videoSoundEnabled === false ? [] : ["-map", "0:a?"]), "-map_metadata", "-1", "-map_chapters", "-1", "-filter_threads", "2", "-vf", "scale='min(1080,iw)':-2,fps=30", "-c:v", "libx264", "-threads", "2", "-preset", encodingPreset, "-crf", "23", "-pix_fmt", "yuv420p", ...(post.videoSoundEnabled === false ? ["-an"] : ["-c:a", "aac", "-b:a", "128k"]), "-movflags", "+faststart", videoPath], { timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
+  console.info(`Media job ${post.id}: encoding video (${clipDuration.toFixed(2)}s, ${displayWidth}x${displayHeight}, ${encodingPreset})`);
+  await runMediaCommand(ffmpegExecutable, buildVideoEncodeArgs({
+    inputPath,
+    outputPath: videoPath,
+    trimStart,
+    trimEnd,
+    includeAudio: post.videoSoundEnabled !== false,
+    encodingPreset,
+  }), { timeout: 30 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
   const outputProbe = await runMediaCommand(ffprobeExecutable, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", videoPath], { timeout: 30_000, maxBuffer: 1024 * 1024 });
   const outputStream = (JSON.parse(outputProbe.stdout.toString()) as ProbeData).streams?.[0];
   if (!outputStream?.width || !outputStream.height) throw new Error("Could not verify the processed video");
@@ -196,7 +239,7 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
       .resize(outputStream.width, outputStream.height, { fit: "cover", position: "centre" })
       .jpeg({ quality: 88 }).toFile(posterPath);
   } else {
-    const posterAt = Math.min(Math.max(0, coverTime - trimStart), Math.max(0.05, clipDuration - 0.05));
+    const posterAt = getVideoPosterTimestamp(coverTime, trimStart, clipDuration);
     await runMediaCommand(ffmpegExecutable, ["-y", "-ss", posterAt.toFixed(3), "-i", videoPath, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
   }
   console.info(`Media job ${post.id}: uploading processed video and thumbnails`);
@@ -268,12 +311,20 @@ export async function processPostMedia(postId: string) {
         console.info(`Media job ${postId}: downloading image ${index + 1}/${post.mediaItems.length}`);
         await download(privateDownloadUrl(itemOriginalId, originalFormat, "image"), inputPath, 60 * 1000);
         processingStep = `decoding image ${index + 1} of ${post.mediaItems.length}`;
-        const processed = await processImage(post, inputPath, item.crop, `-${index + 1}`);
+        const itemObject = mediaItemToObject(item);
+        const itemCrop = normalizeCrop(itemObject.crop);
+        const itemWithoutCrop: Partial<PostMediaItemRecord> = { ...itemObject };
+        delete itemWithoutCrop.crop;
+        const processed = await processImage(post, inputPath, itemCrop, `-${index + 1}`);
         derivativeIds.push(
           { id: processed.processedPublicId, type: "image" },
           { id: processed.profileGridPublicId, type: "image" }
         );
-        processedImageItems.push({ ...item, ...processed });
+        processedImageItems.push({
+          ...itemWithoutCrop,
+          ...(itemCrop ? { crop: itemCrop } : {}),
+          ...processed,
+        } as PostMediaItemRecord);
       }
       result = processedImageItems[0] as Awaited<ReturnType<typeof processImage>>;
     } else {
@@ -330,11 +381,16 @@ export async function processPostMedia(postId: string) {
       ].includes(error instanceof Error ? error.message : "");
 
     if (canPublishOriginalImages) {
-      const fallbackMediaItems = post.mediaItems?.map((item) => ({
-        mediaUrl: item.originalUrl || item.mediaUrl,
-        originalUrl: item.originalUrl,
-        originalPublicId: item.originalPublicId,
-      }));
+      const fallbackMediaItems = post.mediaItems?.map((item) => {
+        const itemObject = mediaItemToObject(item);
+        const crop = normalizeCrop(itemObject.crop);
+        return {
+          mediaUrl: item.originalUrl || item.mediaUrl,
+          originalUrl: item.originalUrl,
+          originalPublicId: item.originalPublicId,
+          ...(crop ? { crop } : {}),
+        };
+      });
       await Post.updateOne(
         { _id: postId, status: { $in: ["processing", "active"] } },
         {

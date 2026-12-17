@@ -7,6 +7,7 @@ import { postsApi, type Post } from "../posts.api";
 import { PostHeatButton } from "./PostHeatButton";
 import { PostImageCarousel } from "./PostImageCarousel";
 import { EditPostModal } from "./EditPostModal";
+import { VideoPlayer } from "./VideoPlayer";
 import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
 
 const CAPTION_PREVIEW_LENGTH = 240;
@@ -104,20 +105,23 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
         <div
           className={`post-detail-media${
             post.mediaType === "video"
-              ? " post-card-media post-detail-media-video"
+              ? " post-detail-media-video"
               : ""
           }`}
         >
           {post.mediaType === "video" ? (
-            <video
-              className="post-detail-native-video"
+            <VideoPlayer
+              key={post.mediaUrl}
               src={post.mediaUrl}
-              controls
-              playsInline
-              preload="metadata"
               poster={post.posterUrl}
-              style={{ aspectRatio: post.aspectRatio || undefined }}
-              aria-label="Post video with audio"
+              aspectRatio={post.aspectRatio}
+              className="post-detail-video-player"
+              trimStart={post.videoTrimStart}
+              trimEnd={post.videoTrimEnd}
+              trimSource={
+                post.status === "processing" ||
+                post.processingStatus !== "READY"
+              }
             />
           ) : (
             <PostImageCarousel post={post} />

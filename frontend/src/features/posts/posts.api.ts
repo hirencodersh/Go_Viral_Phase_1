@@ -23,6 +23,9 @@ export interface PostMediaItem {
   height?: number;
   aspectRatio?: number;
   format?: string;
+  crop?: CropInstruction;
+  /** Signed URL of the owner's original upload; only returned to the post owner. */
+  originalMediaUrl?: string;
 }
 
 export interface Post {
@@ -37,6 +40,14 @@ export interface Post {
   mediaItems?: PostMediaItem[];
   profileGridUrl?: string;
   posterUrl?: string;
+  /** Signed URL of the owner's original upload; only returned to the post owner. */
+  originalMediaUrl?: string;
+  hasCustomVideoCover?: boolean;
+  crop?: CropInstruction;
+  videoTrimStart?: number;
+  videoTrimEnd?: number;
+  videoCoverTime?: number;
+  videoSoundEnabled?: boolean;
   width?: number;
   height?: number;
   aspectRatio?: number;
@@ -104,6 +115,14 @@ function watchPostProcessing(postId: string): void {
       }
       if (status.processingStatus === "FAILED" || attempts >= maxAttempts) {
         activeProcessingWatchers.delete(postId);
+        if (status.processingStatus === "FAILED") {
+          try {
+            const freshPost = await postsApi.getPost(postId);
+            dispatchPostUpdated(freshPost);
+          } catch {
+            // Ignore refresh failures after a failed processing attempt.
+          }
+        }
         return;
       }
     } catch {
@@ -240,6 +259,16 @@ export const postsApi = {
       replacementVideo?: File;
       replacementImages?: File[];
       copyrightConfirmed?: true;
+      crop?: CropInstruction | null;
+      mediaCrops?: Array<CropInstruction | null>;
+      videoEdit?: {
+        trimStart: number;
+        trimEnd: number;
+        coverTime: number;
+        soundEnabled: boolean;
+      };
+      videoCoverFile?: File;
+      removeVideoCover?: boolean;
     },
     onProgress?: (progress: number) => void
   ): Promise<Post> {
@@ -253,6 +282,9 @@ export const postsApi = {
       if (input.replacementImages.some((file) => getPostMediaType(file) !== "image")) {
         throw new Error("Choose supported JPG, PNG, or WebP images to replace this post.");
       }
+    }
+    if (input.videoCoverFile && getPostMediaType(input.videoCoverFile) !== "image") {
+      throw new Error("Choose a JPG, PNG, or WebP cover image up to 10 MB.");
     }
     const replacementVideo = input.replacementVideo
       ? await uploadMediaToCloudinary(
@@ -285,6 +317,13 @@ export const postsApi = {
           );
         })()
       : undefined;
+    const uploadedCover = input.videoCoverFile
+      ? await uploadMediaToCloudinary(
+          normalizeUploadFilename(input.videoCoverFile),
+          "post-image",
+          onProgress
+        )
+      : undefined;
     const response = await apiClient.patch<ApiEnvelope<Post | { post: Post }>>(
       `/posts/${encodeURIComponent(postId)}`,
       {
@@ -293,6 +332,11 @@ export const postsApi = {
         ...(replacementImages?.length
           ? { replacementImages, copyrightConfirmed: input.copyrightConfirmed }
           : {}),
+        ...(input.crop !== undefined ? { crop: input.crop } : {}),
+        ...(input.mediaCrops !== undefined ? { mediaCrops: input.mediaCrops } : {}),
+        ...(input.videoEdit ? { videoEdit: input.videoEdit } : {}),
+        ...(uploadedCover ? { videoCoverImage: uploadedCover } : {}),
+        ...(input.removeVideoCover ? { removeVideoCover: true } : {}),
       }
     );
     const result = response.data.data;

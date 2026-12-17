@@ -99,15 +99,23 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
         )}
       </header>
 
-      <div className="post-card-media">
+      <div
+        className={`post-card-media${
+          post.mediaType === "video" ? " post-card-media-video" : ""
+        }`}
+      >
         {post.mediaType === "video" ? (
           <VideoPlayer
+            key={post.mediaUrl}
             src={post.mediaUrl}
             poster={post.posterUrl}
             aspectRatio={post.aspectRatio}
             className="post-card-video"
             fluid={false}
             paused={detailOpen}
+            trimStart={post.videoTrimStart}
+            trimEnd={post.videoTrimEnd}
+            trimSource={post.status === "processing" || post.processingStatus !== "READY"}
           />
         ) : (
           <PostImageCarousel post={post} onOpen={() => setDetailOpen(true)} />

@@ -1,5 +1,7 @@
 import {
   useEffect,
+  useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -13,8 +15,12 @@ import {
   type Post,
 } from "../posts.api";
 import { getPostMediaError, getPostMediaType } from "../postMedia";
-import { PostImageCarousel } from "./PostImageCarousel";
-import { VideoPlayer } from "./VideoPlayer";
+import {
+  usePostMediaEditor,
+  type EditableMediaItem,
+  type VideoEditPayload,
+} from "../usePostMediaEditor";
+import { PostMediaEditorView } from "./PostMediaEditorView";
 
 interface Props {
   post: Post;
@@ -40,20 +46,106 @@ const formatEditableCaption = (post: Post): string => {
   return trimmed ? `${trimmed} ${tagsSuffix}` : tagsSuffix;
 };
 
+class EditSubmissionError extends Error {}
+
 export function EditPostModal({ post, onClose, onUpdated }: Props) {
   useBodyScrollLock();
   const [caption, setCaption] = useState(() => formatEditableCaption(post));
-  const [replacementVideo, setReplacementVideo] = useState<File | null>(null);
-  const [replacementVideoUrl, setReplacementVideoUrl] = useState("");
-  const [replacementImages, setReplacementImages] = useState<File[]>([]);
-  const [replacementImageUrls, setReplacementImageUrls] = useState<string[]>([]);
-  const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
-  const [mediaError, setMediaError] = useState<string | null>(null);
   const [captionError, setCaptionError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const hasReplacementMedia = Boolean(replacementVideo || replacementImages.length);
+  const [mode] = useState<"edit" | "replace">("edit");
+
+  const [replacementVideo, setReplacementVideo] = useState<File | null>(null);
+  const [replacementVideoUrl, setReplacementVideoUrl] = useState("");
+  const [replacementImages, setReplacementImages] = useState<File[]>([]);
+  const [replacementImageUrls, setReplacementImageUrls] = useState<string[]>([]);
+  const [replacementRevision, setReplacementRevision] = useState(0);
+  const [replacementMediaError, setReplacementMediaError] = useState<
+    string | null
+  >(null);
+  const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
+  const replacementInputRef = useRef<HTMLInputElement>(null);
+
+  const isMultiImagePost =
+    post.mediaType === "image" && (post.mediaItems?.length ?? 0) > 1;
+
+  const inPlaceItems = useMemo<EditableMediaItem[]>(() => {
+    if (post.mediaType === "video") {
+      return [
+        {
+          id: post.id,
+          kind: "video",
+          name: "Current video",
+          previewUrl: post.originalMediaUrl || post.mediaUrl,
+          trimStart: post.videoTrimStart,
+          trimEnd: post.videoTrimEnd,
+          coverTime: post.videoCoverTime,
+          soundEnabled: post.videoSoundEnabled,
+          customCoverUrl: post.posterUrl,
+          hasCustomCover: Boolean(post.hasCustomVideoCover),
+          aspectRatio: post.aspectRatio,
+        },
+      ];
+    }
+    if (isMultiImagePost && post.mediaItems?.length) {
+      return post.mediaItems.map((item, index) => ({
+        id: `${post.id}-${index}`,
+        kind: "image",
+        name: `Photo ${index + 1}`,
+        previewUrl: item.originalMediaUrl || item.mediaUrl,
+        crop: item.crop,
+      }));
+    }
+    return [
+      {
+        id: post.id,
+        kind: "image",
+        name: "Current photo",
+        previewUrl:
+          post.originalMediaUrl ||
+          post.mediaItems?.[0]?.originalMediaUrl ||
+          post.mediaUrl,
+        crop: post.crop ?? post.mediaItems?.[0]?.crop,
+      },
+    ];
+  }, [isMultiImagePost, post]);
+
+  const replacementItems = useMemo<EditableMediaItem[]>(() => {
+    if (replacementVideo) {
+      return [
+        {
+          id: `replacement-video-${replacementRevision}`,
+          kind: "video",
+          name: replacementVideo.name,
+          previewUrl: replacementVideoUrl,
+        },
+      ];
+    }
+    if (replacementImages.length) {
+      return replacementImages.map((file, index) => ({
+        id: `replacement-image-${replacementRevision}-${index}`,
+        kind: "image",
+        name: file.name,
+        previewUrl: replacementImageUrls[index] ?? "",
+      }));
+    }
+    return [];
+  }, [
+    replacementImages,
+    replacementImageUrls,
+    replacementRevision,
+    replacementVideo,
+    replacementVideoUrl,
+  ]);
+
+  const editorItems = mode === "edit" ? inPlaceItems : replacementItems;
+  const editorResetKey =
+    mode === "edit"
+      ? `edit:${post.id}:${post.mediaType}`
+      : `replace:${replacementRevision}`;
+  const editor = usePostMediaEditor(editorItems, editorResetKey);
 
   const detectedHashtags = Array.from(
     caption.matchAll(/(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]+)/gu)
@@ -96,38 +188,178 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     setCaptionError(null);
   };
 
-  const handleVideoChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    const fileError = getPostMediaError(file);
-    if (fileError || getPostMediaType(file) !== "video") {
-      setMediaError(fileError || "Choose an MP4 or MOV video up to 500 MB.");
-      return;
-    }
-    setMediaError(null);
-    setReplacementVideo(file);
-    setReplacementVideoUrl(URL.createObjectURL(file));
-    setCopyrightConfirmed(false);
-  };
-
-  const handleImagesChange = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleReplacementFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (files.length === 0) return;
+    setSubmitError(null);
+    setReplacementMediaError(null);
+
     if (files.length > 5) {
-      setMediaError("A post can contain a maximum of 5 images.");
+      setReplacementMediaError("A post can contain a maximum of 5 images.");
       return;
     }
-    const errors = files.map(getPostMediaError).filter((item): item is string => Boolean(item));
-    if (errors.length || files.some((file) => getPostMediaType(file) !== "image")) {
-      setMediaError(errors[0] || "Choose JPG, JPEG/JFIF, PNG, or WebP images up to 10 MB each.");
+    const firstKind = getPostMediaType(files[0]);
+    if (!firstKind) {
+      setReplacementMediaError(
+        post.mediaType === "video"
+          ? "Choose an MP4 or MOV video up to 500 MB."
+          : "Choose JPG, PNG, or WebP images up to 10 MB each."
+      );
       return;
     }
-    setMediaError(null);
-    setReplacementImages(files);
-    setReplacementImageUrls(files.map((file) => URL.createObjectURL(file)));
+    if (firstKind !== post.mediaType) {
+      setReplacementMediaError(
+        post.mediaType === "video"
+          ? "Choose an MP4 or MOV video to replace this video."
+          : "Choose JPG, PNG, or WebP photos to replace this post."
+      );
+      return;
+    }
+    if (
+      files.length > 1 &&
+      (firstKind !== "image" || (post.mediaType === "image" && !isMultiImagePost))
+    ) {
+      setReplacementMediaError(
+        post.mediaType === "video"
+          ? "A video post can only be replaced with one video."
+          : "Choose one photo to replace this single-photo post."
+      );
+      return;
+    }
+    const errors = files
+      .map(getPostMediaError)
+      .filter((item): item is string => Boolean(item));
+    if (errors.length || files.some((file) => getPostMediaType(file) !== firstKind)) {
+      setReplacementMediaError(
+        errors[0] || "Choose media of the same supported type."
+      );
+      return;
+    }
+
+    // Revoke previous object URLs before creating new ones.
+    if (replacementVideoUrl) URL.revokeObjectURL(replacementVideoUrl);
+    replacementImageUrls.forEach((url) => URL.revokeObjectURL(url));
+
+    if (firstKind === "video") {
+      setReplacementVideo(files[0]);
+      setReplacementVideoUrl(URL.createObjectURL(files[0]));
+      setReplacementImages([]);
+      setReplacementImageUrls([]);
+    } else {
+      setReplacementImages(files);
+      setReplacementImageUrls(files.map((file) => URL.createObjectURL(file)));
+      setReplacementVideo(null);
+      setReplacementVideoUrl("");
+    }
     setCopyrightConfirmed(false);
+    setReplacementRevision((current) => current + 1);
+  };
+
+  const hasReplacementMedia = Boolean(
+    replacementVideo || replacementImages.length
+  );
+
+  const saveInPlaceEdits = async () => {
+    const payload: Parameters<typeof postsApi.updatePost>[1] = {
+      caption: caption.trim(),
+    };
+    const mediaKind = editor.mediaKind;
+
+    if (mediaKind === "image") {
+      if (!editor.hasCropChanges) return payload;
+      const instructions = editor.getCropInstructions();
+      if (isMultiImagePost) {
+        if (instructions.some((instruction) => !instruction)) {
+          throw new EditSubmissionError(
+            "Wait for all photo crop previews to finish loading."
+          );
+        }
+        payload.mediaCrops = instructions;
+      } else {
+        payload.crop = instructions[0] ?? null;
+      }
+      return payload;
+    }
+
+    if (mediaKind === "video") {
+      const videoEdit: VideoEditPayload | null = editor.getVideoEditPayload();
+      if (editor.videoDirty) {
+        if (!videoEdit) {
+          throw new EditSubmissionError(
+            "Wait for the video preview to finish loading before changing its trim or sound."
+          );
+        }
+        payload.videoEdit = videoEdit;
+      }
+      if (editor.videoCoverFile) {
+        if (!editor.videoCoverCropArea) {
+          throw new EditSubmissionError(
+            "Adjust the cover image crop before saving."
+          );
+        }
+        const croppedCover = await editor.getCroppedCoverFile();
+        if (croppedCover) payload.videoCoverFile = croppedCover;
+      } else if (editor.hasExistingCustomCover && editor.removeCustomCover) {
+        payload.removeVideoCover = true;
+      }
+    }
+    return payload;
+  };
+
+  const saveReplacementMedia = async () => {
+    if (!hasReplacementMedia || !editor.mediaKind) {
+      throw new EditSubmissionError("Choose replacement media first.");
+    }
+    if (!copyrightConfirmed) {
+      throw new EditSubmissionError(
+        replacementVideo
+          ? "Confirm that you own the rights to this video before uploading it."
+          : "Confirm that you own the rights to the selected photo(s) before uploading."
+      );
+    }
+    if (editor.mediaError) {
+      throw new EditSubmissionError(editor.mediaError);
+    }
+
+    const payload: Parameters<typeof postsApi.updatePost>[1] = {
+      caption: caption.trim(),
+      copyrightConfirmed: true,
+      replacementVideo: replacementVideo ?? undefined,
+      replacementImages: replacementImages.length
+        ? replacementImages
+        : undefined,
+    };
+
+    if (replacementVideo) {
+      const videoEdit = editor.getVideoEditPayload();
+      if (videoEdit) payload.videoEdit = videoEdit;
+      if (editor.videoCoverFile) {
+        if (!editor.videoCoverCropArea) {
+          throw new EditSubmissionError(
+            "Adjust the cover image crop before saving."
+          );
+        }
+        const croppedCover = await editor.getCroppedCoverFile();
+        if (croppedCover) payload.videoCoverFile = croppedCover;
+      }
+      return payload;
+    }
+
+    const instructions = editor.getCropInstructions();
+    if (replacementImages.length === 1) {
+      if (!instructions[0]) {
+        throw new EditSubmissionError(
+          "Wait for the photo crop preview to finish loading."
+        );
+      }
+      payload.crop = instructions[0];
+    } else {
+      // Photos the user did not open keep the default 4:5 center crop,
+      // matching the Create Post flow where untouched photos send no crop.
+      payload.mediaCrops = instructions;
+    }
+    return payload;
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -140,29 +372,19 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
         ? `Caption cannot exceed ${POST_CAPTION_MAX_LENGTH} characters.`
         : null;
     setCaptionError(nextCaptionError);
-
     if (nextCaptionError) return;
-    if (hasReplacementMedia && !copyrightConfirmed) {
-      setMediaError(
-        replacementVideo
-          ? "Confirm that you own the rights to this video before uploading it."
-          : "Confirm that you own the rights to the selected photo(s) before uploading."
-      );
-      return;
-    }
 
     setIsSaving(true);
     setUploadProgress(0);
     try {
+      const payload =
+        mode === "edit"
+          ? await saveInPlaceEdits()
+          : await saveReplacementMedia();
       const updatedPost = await postsApi.updatePost(
         post.id,
-        {
-          caption: caption.trim(),
-          replacementVideo: replacementVideo || undefined,
-          replacementImages: replacementImages.length ? replacementImages : undefined,
-          copyrightConfirmed: hasReplacementMedia && copyrightConfirmed ? true : undefined,
-        },
-        hasReplacementMedia ? setUploadProgress : undefined
+        payload,
+        setUploadProgress
       );
       onUpdated(updatedPost);
       onClose();
@@ -173,13 +395,8 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     }
   };
 
-  const previewImagePost: Post = replacementImageUrls.length
-    ? {
-        ...post,
-        mediaUrl: replacementImageUrls[0],
-        mediaItems: replacementImageUrls.map((url) => ({ mediaUrl: url })),
-      }
-    : post;
+  const canSave =
+    !isSaving && (mode === "edit" || (hasReplacementMedia && Boolean(editor.mediaKind)));
 
   return (
     <div
@@ -212,85 +429,102 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
           </button>
         </header>
 
-        <form className="create-post-form" onSubmit={submit}>
-          <div className="create-post-preview">
-            {post.mediaType === "video" ? (
-              replacementVideoUrl ? (
-                <video className="edit-replacement-video" src={replacementVideoUrl} controls playsInline preload="metadata" />
-              ) : (
-                <VideoPlayer src={post.mediaUrl} poster={post.posterUrl} aspectRatio={post.aspectRatio} />
-              )
+        <form className="create-post-form" onSubmit={submit} noValidate>
+          <div className="edit-media-mode-row">
+            {mode === "edit" ? (
+              <p className="edit-inplace-hint">
+                Adjust the crop, trim range, cover frame, audio, or caption of
+                this post. Only this post is updated — nothing needs to be
+                re-uploaded.
+              </p>
             ) : (
-              <PostImageCarousel post={previewImagePost} />
+              <p className="edit-inplace-hint">
+                Upload new media to replace this post&rsquo;s media. This
+                cannot be undone.
+              </p>
             )}
           </div>
 
-          {post.mediaType === "video" ? (
+          {mode === "replace" && (
             <div className="edit-replacement-controls">
               <label className="button button-secondary edit-video-picker">
-                {replacementVideo ? "Choose another video" : "Select a different video"}
-                <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={handleVideoChange} disabled={isSaving} />
-              </label>
-              {replacementVideo && (
-                <>
-                  <span className="edit-video-filename" title={replacementVideo.name}>{replacementVideo.name}</span>
-                  <label className="edit-video-copyright">
-                    <input
-                      type="checkbox"
-                      checked={copyrightConfirmed}
-                      onChange={(event) => {
-                        setCopyrightConfirmed(event.target.checked);
-                        setMediaError(null);
-                      }}
-                      disabled={isSaving}
-                    />
-                    <span>I own all rights to the audio, visuals, and content in this video.</span>
-                  </label>
-                </>
-              )}
-              {mediaError && <span className="field-error" role="alert">{mediaError}</span>}
-            </div>
-          ) : (
-            <div className="edit-replacement-controls">
-              <label className="button button-secondary edit-video-picker">
-                {replacementImages.length ? "Choose other photo(s)" : "Select a different photo"}
+                {hasReplacementMedia
+                  ? `Choose different ${post.mediaType === "video" ? "video" : "photo(s)"}`
+                  : post.mediaType === "video"
+                    ? "Select a new video"
+                    : isMultiImagePost
+                      ? "Select new photos"
+                      : "Select a new photo"}
                 <input
+                  ref={replacementInputRef}
                   type="file"
-                  accept=".jpg,.jpeg,.jfif,.png,.webp,image/jpeg,image/png,image/webp"
-                  multiple
-                  onChange={handleImagesChange}
+                  accept={
+                    post.mediaType === "video"
+                      ? "video/mp4,video/quicktime,.mp4,.mov"
+                      : ".jpg,.jpeg,.jfif,.png,.webp,image/jpeg,image/png,image/webp"
+                  }
+                  multiple={post.mediaType === "image" && isMultiImagePost}
+                  onChange={handleReplacementFileChange}
                   disabled={isSaving}
                 />
               </label>
-              {replacementImages.length > 0 && (
-                <>
-                  <span
-                    className="edit-video-filename"
-                    title={replacementImages.map((file) => file.name).join(", ")}
-                  >
-                    {replacementImages.length === 1
-                      ? replacementImages[0].name
-                      : `${replacementImages.length} photos selected: ${replacementImages.map((file) => file.name).join(", ")}`}
-                  </span>
-                  <label className="edit-video-copyright">
-                    <input
-                      type="checkbox"
-                      checked={copyrightConfirmed}
-                      onChange={(event) => {
-                        setCopyrightConfirmed(event.target.checked);
-                        setMediaError(null);
-                      }}
-                      disabled={isSaving}
-                    />
-                    <span>
-                      I own all rights to the visuals and content in {replacementImages.length > 1 ? "these photos" : "this photo"}.
-                    </span>
-                  </label>
-                </>
+              {replacementVideo && (
+                <span
+                  className="edit-video-filename"
+                  title={replacementVideo.name}
+                >
+                  {replacementVideo.name}
+                </span>
               )}
-              {mediaError && <span className="field-error" role="alert">{mediaError}</span>}
+              {replacementImages.length > 0 && (
+                <span
+                  className="edit-video-filename"
+                  title={replacementImages.map((file) => file.name).join(", ")}
+                >
+                  {replacementImages.length === 1
+                    ? replacementImages[0].name
+                    : `${replacementImages.length} photos selected: ${replacementImages
+                        .map((file) => file.name)
+                        .join(", ")}`}
+                </span>
+              )}
+              {hasReplacementMedia && (
+                <label className="edit-video-copyright">
+                  <input
+                    type="checkbox"
+                    checked={copyrightConfirmed}
+                    onChange={(event) => {
+                      setCopyrightConfirmed(event.target.checked);
+                      setReplacementMediaError(null);
+                    }}
+                    disabled={isSaving}
+                  />
+                  <span>
+                    {replacementVideo
+                      ? "I own all rights to the audio, visuals, and content in this video."
+                      : `I own all rights to the visuals and content in ${
+                          replacementImages.length > 1
+                            ? "these photos"
+                            : "this photo"
+                        }.`}
+                  </span>
+                </label>
+              )}
+              {replacementMediaError && (
+                <span className="field-error" role="alert">
+                  {replacementMediaError}
+                </span>
+              )}
             </div>
           )}
+
+          {mode === "edit" || hasReplacementMedia ? (
+            <PostMediaEditorView
+              controller={editor}
+              disabled={isSaving}
+              idPrefix={mode === "edit" ? "edit-post" : "edit-replacement"}
+            />
+          ) : null}
 
           <label className="field-group">
             <span className="field-label">Caption (optional)</span>
@@ -327,7 +561,7 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
             </div>
           )}
 
-          {isSaving && hasReplacementMedia && (
+          {isSaving && (
             <div
               className="upload-progress"
               role="progressbar"
@@ -352,7 +586,7 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
             <button
               className="button button-primary"
               type="submit"
-              disabled={isSaving}
+              disabled={!canSave}
             >
               {isSaving
                 ? replacementVideo

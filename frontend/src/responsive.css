@@ -15,6 +15,37 @@ video {
   max-width: 100%;
 }
 
+.post-card-media-video {
+  height: auto;
+  min-height: 0;
+}
+
+.post-card-media-video > .post-card-video {
+  width: auto;
+  height: min(80dvh, 520px);
+  max-width: 100%;
+  max-height: min(80dvh, 520px);
+}
+
+.post-card-media-video > .post-card-video .video-player-native {
+  height: 98%;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
+.post-card-media-video > .post-card-video .video-player-cover img {
+  object-fit: contain;
+}
+
+@media (max-width: 700px) {
+  .post-card-media-video > .post-card-video {
+    width: 100%;
+    height: auto;
+    max-height: none;
+  }
+}
+
 .dashboard-main,
 .profile-page,
 .profile-page-content,
@@ -260,13 +291,13 @@ video {
     width: calc(100% - 24px);
     max-width: 100%;
     margin: 14px auto 24px;
-    overflow: hidden;
+    overflow-x: clip;
   }
 
   .dashboard-sidebar {
-    position: sticky;
-    top: 112px;
-    z-index: 4;
+    position: static;
+    top: auto;
+    z-index: auto;
     max-height: none;
     overflow-y: visible;
     min-height: 0;
@@ -873,6 +904,16 @@ video {
     overflow: hidden;
   }
 
+  .post-detail-media.post-detail-media-video {
+    height: min(70dvh, 520px);
+    min-height: min(70dvh, 520px);
+    max-height: min(70dvh, 520px);
+    padding: 12px;
+    overflow: hidden;
+    border: 0;
+    background: #f0f3f1;
+  }
+
   .post-detail-media > img,
   .post-detail-media > .video-player {
     width: 100%;
@@ -881,6 +922,13 @@ video {
     max-height: min(65dvh, 460px);
     object-fit: contain;
     object-position: center;
+  }
+
+  .post-detail-media.post-detail-media-video > .post-detail-video-player {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: min(70dvh, 520px);
   }
 
   .create-post-preview,

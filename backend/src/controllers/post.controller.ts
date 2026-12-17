@@ -7,6 +7,7 @@ import {
   COPYRIGHT_TEXT,
   destroyUploadedAsset,
   signedAuthenticatedImageUrl,
+  signedAuthenticatedVideoUrl,
   verifyUploadedAsset,
   verifyUploadedVideo,
 } from "../services/cloudinary.service";
@@ -34,26 +35,63 @@ const publicMediaUrl = (mediaUrl: string, req: Parameters<RequestHandler>[0]) =>
   return `${baseUrl}${mediaUrl.startsWith("/") ? "" : "/"}${mediaUrl}`;
 };
 
+const safeSignedImageUrl = (publicId?: string, originalUrl?: string) => {
+  if (!publicId || !originalUrl) return undefined;
+  try {
+    return signedAuthenticatedImageUrl(publicId, originalUrl);
+  } catch {
+    return undefined;
+  }
+};
+
+const safeSignedVideoUrl = (publicId?: string, originalUrl?: string) => {
+  if (!publicId || !originalUrl) return undefined;
+  try {
+    return signedAuthenticatedVideoUrl(publicId, originalUrl);
+  } catch {
+    return undefined;
+  }
+};
+
 const postForResponse = (
   post: Awaited<ReturnType<typeof postService.getFeed>>[number],
   req: Parameters<RequestHandler>[0]
-) => ({
-  ...post,
-  mediaUrl: publicMediaUrl(post.mediaUrl, req),
-  mediaItems: post.mediaItems?.map((item) => ({
-    ...item,
-    mediaUrl: publicMediaUrl(item.mediaUrl, req),
-    profileGridUrl: item.profileGridUrl ? publicMediaUrl(item.profileGridUrl, req) : undefined,
-  })),
-  profileGridUrl: post.profileGridUrl ? publicMediaUrl(post.profileGridUrl, req) : undefined,
-  posterUrl: post.posterUrl ? publicMediaUrl(post.posterUrl, req) : undefined,
-  author: {
-    ...post.author,
-    profilePhoto: post.author.profilePhoto
-      ? publicMediaUrl(post.author.profilePhoto, req)
-      : "",
-  },
-});
+) => {
+  const {
+    originalUrl,
+    originalPublicId,
+    videoCoverOriginalPublicId,
+    mediaItems,
+    ...rest
+  } = post;
+  const originalMediaUrl = post.mediaType === "video"
+    ? safeSignedVideoUrl(originalPublicId, originalUrl)
+    : safeSignedImageUrl(originalPublicId, originalUrl);
+
+  return {
+    ...rest,
+    mediaUrl: publicMediaUrl(post.mediaUrl, req),
+    ...(originalMediaUrl ? { originalMediaUrl } : {}),
+    hasCustomVideoCover: Boolean(videoCoverOriginalPublicId),
+    mediaItems: mediaItems?.map(({ originalUrl: itemOriginalUrl, originalPublicId: itemOriginalPublicId, ...item }) => {
+      const itemOriginalMediaUrl = safeSignedImageUrl(itemOriginalPublicId, itemOriginalUrl);
+      return {
+        ...item,
+        mediaUrl: publicMediaUrl(item.mediaUrl, req),
+        profileGridUrl: item.profileGridUrl ? publicMediaUrl(item.profileGridUrl, req) : undefined,
+        ...(itemOriginalMediaUrl ? { originalMediaUrl: itemOriginalMediaUrl } : {}),
+      };
+    }),
+    profileGridUrl: post.profileGridUrl ? publicMediaUrl(post.profileGridUrl, req) : undefined,
+    posterUrl: post.posterUrl ? publicMediaUrl(post.posterUrl, req) : undefined,
+    author: {
+      ...post.author,
+      profilePhoto: post.author.profilePhoto
+        ? publicMediaUrl(post.author.profilePhoto, req)
+        : "",
+    },
+  };
+};
 
 export const getPosts = asyncHandler(async (req, res) => {
   if (!req.auth) throw new AppError(401, "Authentication required");
@@ -315,17 +353,26 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
       throw new AppError(400, "Invalid post ID");
     }
     const replacement = parsed.data.replacementVideo;
+    const replacementCover = parsed.data.videoCoverImage;
+    const cleanupReplacementUploads = async () => {
+      await Promise.all([
+        destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated"),
+        ...(replacementCover
+          ? [destroyUploadedAsset(replacementCover.mediaPublicId, "image", "authenticated")]
+          : []),
+      ]);
+    };
     const current = await Post.findOne({
       _id: req.params.postId,
       author: req.auth.userId,
       status: { $in: ["active", "processing"] },
     }).select("mediaType originalPublicId videoCoverOriginalPublicId processedPublicId profileGridPublicId posterPublicId");
     if (!current) {
-      await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
+      await cleanupReplacementUploads();
       throw new AppError(404, "Post not found");
     }
     if (current.mediaType !== "video") {
-      await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
+      await cleanupReplacementUploads();
       throw new AppError(400, "Only video posts can be replaced with another video");
     }
 
@@ -352,6 +399,19 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
         durationSeconds: video.durationSeconds,
         format: video.format,
       };
+      if (parsed.data.videoEdit) input.videoEdit = parsed.data.videoEdit;
+      if (replacementCover) {
+        const coverUrl = await verifyUploadedAsset(
+          req.auth.userId,
+          "post-image",
+          replacementCover.mediaPublicId,
+          replacementCover.mediaUrl
+        );
+        input.videoCover = {
+          url: coverUrl,
+          publicId: replacementCover.mediaPublicId,
+        };
+      }
       input.rightsAttestation = {
         userId: req.auth.userId,
         timestamp: new Date(),
@@ -362,7 +422,7 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
       replacementCommitted = true;
     } catch (error) {
       if (!replacementCommitted) {
-        await destroyUploadedAsset(replacement.mediaPublicId, "video", "authenticated");
+        await cleanupReplacementUploads();
       }
       throw error;
     }
@@ -445,6 +505,8 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
         });
       }
       input.replacementImages = verifiedImages;
+      if (parsed.data.crop !== undefined) input.crop = parsed.data.crop;
+      if (parsed.data.mediaCrops !== undefined) input.mediaCrops = parsed.data.mediaCrops;
       input.rightsAttestation = {
         userId: req.auth.userId,
         timestamp: new Date(),
@@ -496,6 +558,147 @@ export const updatePost: RequestHandler = asyncHandler(async (req, res) => {
       message: processingStatus === "FAILED"
         ? "Replacement photos uploaded but processing could not start"
         : "Replacement photos uploaded; processing has started",
+      data: {
+        post: postForResponse({
+          ...post,
+          processingStatus,
+          ...(processingStatus === "FAILED" ? { processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE } : {}),
+        }, req),
+        processingStatus,
+      },
+    });
+    return;
+  }
+
+  const isInPlaceEdit =
+    parsed.data.crop !== undefined ||
+    parsed.data.mediaCrops !== undefined ||
+    parsed.data.videoEdit !== undefined ||
+    parsed.data.videoCoverImage !== undefined ||
+    parsed.data.removeVideoCover === true;
+
+  if (isInPlaceEdit) {
+    const uploadedCover = parsed.data.videoCoverImage;
+    if (!/^[a-f\d]{24}$/i.test(req.params.postId)) {
+      if (uploadedCover) {
+        await destroyUploadedAsset(uploadedCover.mediaPublicId, "image", "authenticated");
+      }
+      throw new AppError(400, "Invalid post ID");
+    }
+    const current = await Post.findOne({
+      _id: req.params.postId,
+      author: req.auth.userId,
+      status: { $in: ["active", "processing"] },
+    }).select("mediaType originalUrl originalPublicId videoCoverOriginalPublicId videoTrimStart videoTrimEnd videoCoverTime videoSoundEnabled durationSeconds mediaItems");
+    if (!current) {
+      if (uploadedCover) {
+        await destroyUploadedAsset(uploadedCover.mediaPublicId, "image", "authenticated");
+      }
+      throw new AppError(404, "Post not found");
+    }
+
+    const cleanupUploadedCover = async () => {
+      if (uploadedCover) {
+        await destroyUploadedAsset(uploadedCover.mediaPublicId, "image", "authenticated");
+      }
+    };
+
+    const hasVideoOptions =
+      parsed.data.videoEdit !== undefined ||
+      parsed.data.videoCoverImage !== undefined ||
+      parsed.data.removeVideoCover === true;
+    if (hasVideoOptions && current.mediaType !== "video") {
+      await cleanupUploadedCover();
+      throw new AppError(400, "Video editing options require a video post");
+    }
+
+    const hasImageOptions =
+      parsed.data.crop !== undefined || parsed.data.mediaCrops !== undefined;
+    if (hasImageOptions) {
+      if (current.mediaType !== "image") {
+        await cleanupUploadedCover();
+        throw new AppError(400, "Photo crop options require a photo post");
+      }
+      const isMultiImage = (current.mediaItems?.length ?? 0) > 1;
+      if (isMultiImage && parsed.data.crop !== undefined) {
+        await cleanupUploadedCover();
+        throw new AppError(400, "Use per-photo crops for a multi-photo post");
+      }
+      if (!isMultiImage && parsed.data.mediaCrops !== undefined) {
+        await cleanupUploadedCover();
+        throw new AppError(400, "Per-photo crops are only supported for multi-photo posts");
+      }
+      if (
+        isMultiImage &&
+        parsed.data.mediaCrops !== undefined &&
+        parsed.data.mediaCrops.length !== current.mediaItems?.length
+      ) {
+        await cleanupUploadedCover();
+        throw new AppError(400, "Per-photo crops must match the number of photos");
+      }
+    }
+
+    if (parsed.data.crop !== undefined) input.crop = parsed.data.crop;
+    if (parsed.data.mediaCrops !== undefined) input.mediaCrops = parsed.data.mediaCrops;
+    if (parsed.data.videoEdit) input.videoEdit = parsed.data.videoEdit;
+
+    let newCoverPublicId: string | undefined;
+    if (uploadedCover) {
+      try {
+        const coverUrl = await verifyUploadedAsset(
+          req.auth.userId,
+          "post-image",
+          uploadedCover.mediaPublicId,
+          uploadedCover.mediaUrl
+        );
+        input.videoCover = {
+          url: coverUrl,
+          publicId: uploadedCover.mediaPublicId,
+        };
+        newCoverPublicId = uploadedCover.mediaPublicId;
+      } catch (error) {
+        await cleanupUploadedCover();
+        throw error;
+      }
+    } else if (parsed.data.removeVideoCover) {
+      input.videoCover = null;
+    }
+    input.reprocessMedia = true;
+
+    let post: Awaited<ReturnType<typeof postService.updatePost>>;
+    try {
+      post = await postService.updatePost(req.params.postId, req.auth.userId, input);
+    } catch (error) {
+      if (newCoverPublicId) {
+        await destroyUploadedAsset(newCoverPublicId, "image", "authenticated");
+      }
+      throw error;
+    }
+
+    const previousCoverPublicId = current.videoCoverOriginalPublicId;
+    if (
+      previousCoverPublicId &&
+      previousCoverPublicId !== newCoverPublicId &&
+      input.videoCover !== undefined
+    ) {
+      await destroyUploadedAsset(previousCoverPublicId, "image", "authenticated");
+    }
+
+    let processingStatus = "VALIDATING";
+    try {
+      await enqueueMediaProcessing(post.id);
+    } catch (error) {
+      processingStatus = "FAILED";
+      await Post.updateOne({ _id: post.id, author: req.auth.userId, status: "processing" }, {
+        $set: { processingStatus, processingError: MEDIA_QUEUE_UNAVAILABLE_MESSAGE },
+      });
+      console.error("Could not enqueue edited media:", error instanceof Error ? error.message : "Unknown queue error");
+    }
+    res.status(202).json({
+      success: true,
+      message: processingStatus === "FAILED"
+        ? "Post edits were saved but processing could not start"
+        : "Post edits saved; processing has started",
       data: {
         post: postForResponse({
           ...post,

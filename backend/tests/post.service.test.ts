@@ -273,6 +273,178 @@ describe("postService.getExploreFeed", () => {
     });
   });
 
+  it("applies in-place video edits and a new cover without replacing the original", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const updatedRecord = {
+      ...makeRecord(postId, "2026-11-26T06:00:00.000Z"),
+      mediaType: "video" as const,
+      mediaUrl: "https://res.cloudinary.com/test/video/upload/processed.mp4",
+      caption: "",
+      hashtags: [],
+      status: "processing" as const,
+      processingStatus: "VALIDATING" as const,
+      videoTrimStart: 0.1,
+      videoTrimEnd: 0.15,
+      videoCoverTime: 0.1,
+      videoSoundEnabled: false,
+      videoCoverOriginalUrl: "https://res.cloudinary.com/test/image/authenticated/cover.jpg",
+      videoCoverOriginalPublicId: "social-media-platform/author/posts/cover",
+    };
+    const populate = jest.fn().mockResolvedValue(updatedRecord);
+    findOneAndUpdate.mockReturnValue({ populate } as never);
+
+    const post = await postService.updatePost(postId, authorId, {
+      caption: "",
+      videoEdit: { trimStart: 0.1, trimEnd: 0.15, coverTime: 0.1, soundEnabled: false },
+      videoCover: {
+        url: "https://res.cloudinary.com/test/image/authenticated/cover.jpg",
+        publicId: "social-media-platform/author/posts/cover",
+      },
+      reprocessMedia: true,
+    });
+
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+        status: { $in: ["active", "processing"] },
+      },
+      {
+        $set: {
+          caption: "",
+          hashtags: [],
+          videoTrimStart: 0.1,
+          videoTrimEnd: 0.15,
+          videoCoverTime: 0.1,
+          videoSoundEnabled: false,
+          videoCoverOriginalUrl: "https://res.cloudinary.com/test/image/authenticated/cover.jpg",
+          videoCoverOriginalPublicId: "social-media-platform/author/posts/cover",
+          processingStatus: "VALIDATING",
+          processingError: "",
+          status: "processing",
+        },
+      },
+      { new: true, runValidators: true }
+    );
+    expect(post).toMatchObject({
+      id: postId,
+      videoTrimStart: 0.1,
+      videoTrimEnd: 0.15,
+      videoCoverTime: 0.1,
+      videoSoundEnabled: false,
+      status: "processing",
+      processingStatus: "VALIDATING",
+    });
+  });
+
+  it("clears a custom video cover and keeps trim/sound fields untouched", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const updatedRecord = {
+      ...makeRecord(postId, "2026-11-26T06:00:00.000Z"),
+      mediaType: "video" as const,
+      status: "processing" as const,
+      processingStatus: "VALIDATING" as const,
+    };
+    const populate = jest.fn().mockResolvedValue(updatedRecord);
+    findOneAndUpdate.mockReturnValue({ populate } as never);
+
+    await postService.updatePost(postId, authorId, {
+      caption: "Removed cover",
+      videoCover: null,
+      reprocessMedia: true,
+    });
+
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      {
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+        status: { $in: ["active", "processing"] },
+      },
+      {
+        $set: {
+          caption: "Removed cover",
+          hashtags: [],
+          processingStatus: "VALIDATING",
+          processingError: "",
+          status: "processing",
+        },
+        $unset: {
+          videoCoverOriginalUrl: 1,
+          videoCoverOriginalPublicId: 1,
+        },
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
+  it("applies in-place image crops and per-photo crop clears while reprocessing", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const crop = { x: 5, y: 8, width: 400, height: 500, aspectRatio: 0.8 };
+    const updatedRecord = {
+      ...makeRecord(postId, "2026-11-26T06:00:00.000Z"),
+      crop,
+      status: "processing" as const,
+      processingStatus: "VALIDATING" as const,
+    };
+    const populate = jest.fn().mockResolvedValue(updatedRecord);
+    findOneAndUpdate.mockReturnValue({ populate } as never);
+
+    const post = await postService.updatePost(postId, authorId, {
+      caption: "Recropped",
+      crop,
+      reprocessMedia: true,
+    });
+
+    expect(findOneAndUpdate).toHaveBeenLastCalledWith(
+      {
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+        status: { $in: ["active", "processing"] },
+      },
+      {
+        $set: {
+          caption: "Recropped",
+          hashtags: [],
+          crop,
+          processingStatus: "VALIDATING",
+          processingError: "",
+          status: "processing",
+        },
+      },
+      { new: true, runValidators: true }
+    );
+    expect(post).toMatchObject({ id: postId, crop, status: "processing" });
+
+    const multiCrop = { x: 1, y: 2, width: 300, height: 300, aspectRatio: 1 };
+    await postService.updatePost(postId, authorId, {
+      caption: "Multi",
+      mediaCrops: [multiCrop, null],
+      reprocessMedia: true,
+    });
+
+    expect(findOneAndUpdate).toHaveBeenLastCalledWith(
+      {
+        _id: new Types.ObjectId(postId),
+        author: new Types.ObjectId(authorId),
+        status: { $in: ["active", "processing"] },
+      },
+      {
+        $set: {
+          caption: "Multi",
+          hashtags: [],
+          "mediaItems.0.crop": multiCrop,
+          processingStatus: "VALIDATING",
+          processingError: "",
+          status: "processing",
+        },
+        $unset: {
+          "mediaItems.1.crop": 1,
+        },
+      },
+      { new: true, runValidators: true }
+    );
+  });
+
   it("deletes only a post owned by the requesting author", async () => {
     const postId = "607f1f77bcf86cd799439012";
     findById.mockReturnValue({
@@ -296,6 +468,40 @@ describe("postService.getExploreFeed", () => {
       .toMatchObject({ statusCode: 400, message: "Invalid post ID" });
 
     expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("omits phantom empty crop objects from hydrated multi-image media items", async () => {
+    const id = "607f1f77bcf86cd799439011";
+    const record = {
+      ...makeRecord(id, "2026-11-27T06:00:00.000Z"),
+      mediaItems: [
+        {
+          mediaUrl: "processed-1.webp",
+          originalUrl: "original-1.jpg",
+          originalPublicId: "orig-1",
+          crop: { x: 1, y: 2, width: 30, height: 30, aspectRatio: 1 },
+        },
+        {
+          mediaUrl: "processed-2.webp",
+          originalUrl: "original-2.jpg",
+          originalPublicId: "orig-2",
+          // Hydrated Mongoose subdocuments surface an unset crop as {}.
+          crop: {},
+        },
+      ],
+    };
+    mockFindResult([record as never]);
+
+    const page = await postService.getExploreFeed(10, undefined, viewerId);
+
+    expect(page.posts[0].mediaItems?.[0]?.crop).toEqual({
+      x: 1,
+      y: 2,
+      width: 30,
+      height: 30,
+      aspectRatio: 1,
+    });
+    expect(page.posts[0].mediaItems?.[1]).not.toHaveProperty("crop");
   });
 
   it("returns not found when a post is not owned by the requester", async () => {

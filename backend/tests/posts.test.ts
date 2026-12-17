@@ -4,10 +4,15 @@ import app from "../src/app";
 import { postService } from "../src/services/post.service";
 import {
   createUploadSignature,
+  destroyUploadedAsset,
+  signedAuthenticatedImageUrl,
+  signedAuthenticatedVideoUrl,
   verifyUploadedAsset,
   verifyUploadedVideo,
 } from "../src/services/cloudinary.service";
+import { enqueueMediaProcessing } from "../src/services/mediaQueue";
 import { Profile } from "../src/models/Profile";
+import { Post } from "../src/models/Post";
 import { profileService } from "../src/services/profile.service";
 
 jest.mock("../src/services/post.service", () => ({
@@ -32,6 +37,9 @@ jest.mock("../src/services/cloudinary.service", () => ({
   createUploadSignature: jest.fn(),
   verifyUploadedAsset: jest.fn(),
   verifyUploadedVideo: jest.fn(),
+  destroyUploadedAsset: jest.fn().mockResolvedValue(undefined),
+  signedAuthenticatedImageUrl: jest.fn(),
+  signedAuthenticatedVideoUrl: jest.fn(),
 }));
 
 jest.mock("../src/models/Profile", () => ({
@@ -42,21 +50,30 @@ jest.mock("../src/models/Profile", () => ({
 
 jest.mock("../src/services/mediaQueue", () => ({
   enqueueMediaProcessing: jest.fn().mockResolvedValue(undefined),
+  MEDIA_QUEUE_UNAVAILABLE_MESSAGE: "Media processing is temporarily unavailable",
 }));
 
 jest.mock("../src/models/Post", () => ({
   Post: {
     findById: jest.fn().mockReturnValue({ select: jest.fn().mockResolvedValue(null) }),
+    findOne: jest.fn().mockReturnValue({ select: jest.fn().mockResolvedValue(null) }),
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
   },
 }));
 
 const service = jest.mocked(postService);
 const searchUsersMock = jest.mocked(profileService.searchUsers);
 const findProfileMock = Profile.findOne as jest.Mock;
+const findPostMock = Post.findOne as jest.Mock;
+const updateOneMock = Post.updateOne as jest.Mock;
+const enqueueMock = jest.mocked(enqueueMediaProcessing) as jest.Mock;
 const cloudinaryService = jest.mocked({
   createUploadSignature,
   verifyUploadedAsset,
   verifyUploadedVideo,
+  destroyUploadedAsset,
+  signedAuthenticatedImageUrl,
+  signedAuthenticatedVideoUrl,
 });
 const secret = "test-secret-with-more-than-thirty-two-characters";
 const authorId = "507f1f77bcf86cd799439011";
@@ -75,6 +92,7 @@ const makePost = (
   isLiked: false,
   mediaUrl: input.mediaUrl,
   mediaType: input.mediaType,
+  status: "active" as const,
   createdAt: "2026-11-26T06:00:00.000Z",
   author: {
     id: authorId,
@@ -106,7 +124,10 @@ describe("Posts API", () => {
     service.searchPosts.mockReset();
     service.setPostLike.mockReset();
     searchUsersMock.mockReset();
-    service.createPost.mockImplementation(async (input) => makePost(input));
+    service.createPost.mockImplementation(async (input) => ({
+      ...makePost(input),
+      status: "processing",
+    }));
     service.deletePost.mockResolvedValue(undefined);
     cloudinaryService.createUploadSignature.mockReset();
     cloudinaryService.verifyUploadedAsset.mockReset();
@@ -120,6 +141,18 @@ describe("Posts API", () => {
         format: "mp4",
       })
     );
+    cloudinaryService.destroyUploadedAsset.mockReset().mockResolvedValue(undefined);
+    cloudinaryService.signedAuthenticatedImageUrl
+      .mockReset()
+      .mockImplementation((publicId) => `https://signed.example/image/${publicId}`);
+    cloudinaryService.signedAuthenticatedVideoUrl
+      .mockReset()
+      .mockImplementation((publicId) => `https://signed.example/video/${publicId}`);
+    enqueueMock.mockReset().mockResolvedValue(undefined);
+    updateOneMock.mockReset().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    findPostMock.mockReset().mockReturnValue({
+      select: jest.fn().mockResolvedValue(null),
+    });
     findProfileMock.mockReturnValue({
       select: jest.fn().mockResolvedValue({ roles: ["creator"] }),
     });
@@ -504,7 +537,7 @@ describe("Posts API", () => {
       caption: "A quick video from the park",
     });
     service.createPost.mockImplementation(async (input) => {
-      return { ...createdPost, mediaUrl: input.mediaUrl };
+      return { ...createdPost, mediaUrl: input.mediaUrl, status: "processing" };
     });
     service.getFeed.mockResolvedValue([createdPost]);
 
@@ -525,7 +558,7 @@ describe("Posts API", () => {
       .set("Cookie", authorizationCookie());
 
     expect(upload.status).toBe(202);
-    expect(upload.body.data.status).toBe("processing");
+    expect(upload.body.data.post.status).toBe("processing");
     expect(feed.status).toBe(200);
     expect(feed.body.data).toHaveLength(1);
     expect(feed.body.data[0]).toMatchObject({
@@ -560,5 +593,325 @@ describe("Posts API", () => {
     expect(unsupported.status).toBe(400);
     expect(missingTitle.status).toBe(202);
     expect(service.createPost).toHaveBeenCalled();
+  });
+
+  describe("in-place post edits", () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const validCrop = {
+      x: 10,
+      y: 20,
+      width: 600,
+      height: 750,
+      aspectRatio: 0.8,
+    };
+    const validVideoEdit = {
+      trimStart: 0.1,
+      trimEnd: 0.15,
+      coverTime: 0.1,
+      soundEnabled: false,
+    };
+
+    const mockOwnedPost = (post: Record<string, unknown>) => {
+      const select = jest.fn().mockResolvedValue(post);
+      findPostMock.mockReturnValue({ select });
+      return select;
+    };
+
+    it("applies video trim edits and a new cover in place and returns signed originals", async () => {
+      mockOwnedPost({
+        mediaType: "video",
+        videoCoverOriginalPublicId: "old-cover",
+        mediaItems: [],
+      });
+      const updatedPost = {
+        ...makePost({
+          authorId,
+          mediaUrl:
+            "https://res.cloudinary.com/test-cloud/video/upload/posts/processed.mp4",
+          mediaType: "video",
+          title: "Edited",
+          caption: "Trimmed clip #clip",
+        }),
+        status: "processing",
+        processingStatus: "VALIDATING",
+        originalUrl:
+          "https://res.cloudinary.com/test-cloud/video/authenticated/posts/orig.mov",
+        originalPublicId: `social-media-platform/${authorId}/posts/orig`,
+        videoCoverOriginalPublicId: `social-media-platform/${authorId}/posts/new-cover`,
+        videoTrimStart: 0.1,
+        videoTrimEnd: 0.15,
+        videoCoverTime: 0.1,
+        videoSoundEnabled: false,
+      };
+      service.updatePost.mockResolvedValue(updatedPost as never);
+
+      const response = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({
+          caption: "Trimmed clip #clip",
+          videoEdit: validVideoEdit,
+          videoCoverImage: { mediaUrl, mediaPublicId: "new-cover" },
+        });
+
+      expect(response.status).toBe(202);
+      expect(response.body.data.processingStatus).toBe("VALIDATING");
+      expect(response.body.data.post).toMatchObject({
+        id: postId,
+        status: "processing",
+        processingStatus: "VALIDATING",
+        hasCustomVideoCover: true,
+        originalMediaUrl: `https://signed.example/video/social-media-platform/${authorId}/posts/orig`,
+        videoTrimStart: 0.1,
+        videoTrimEnd: 0.15,
+        videoCoverTime: 0.1,
+        videoSoundEnabled: false,
+        author: { id: authorId },
+      });
+      expect(response.body.data.post.originalUrl).toBeUndefined();
+      expect(response.body.data.post.originalPublicId).toBeUndefined();
+      expect(response.body.data.post.videoCoverOriginalPublicId).toBeUndefined();
+      expect(cloudinaryService.verifyUploadedAsset).toHaveBeenCalledWith(
+        authorId,
+        "post-image",
+        "new-cover",
+        mediaUrl
+      );
+      expect(service.updatePost).toHaveBeenCalledWith(
+        postId,
+        authorId,
+        expect.objectContaining({
+          caption: "Trimmed clip #clip",
+          videoEdit: validVideoEdit,
+          videoCover: { url: mediaUrl, publicId: "new-cover" },
+          reprocessMedia: true,
+        })
+      );
+      expect(cloudinaryService.destroyUploadedAsset).toHaveBeenCalledWith(
+        "old-cover",
+        "image",
+        "authenticated"
+      );
+      expect(enqueueMock).toHaveBeenCalledWith(postId);
+    });
+
+    it("removes a custom video cover in place and reuses the video seamlessly", async () => {
+      mockOwnedPost({
+        mediaType: "video",
+        videoCoverOriginalPublicId: "old-cover",
+        mediaItems: [],
+      });
+      const updatedPost = {
+        ...makePost({
+          authorId,
+          mediaUrl:
+            "https://res.cloudinary.com/test-cloud/video/upload/posts/processed.mp4",
+          mediaType: "video",
+          title: "Edited",
+          caption: "Frame cover",
+        }),
+        status: "processing",
+        processingStatus: "VALIDATING",
+      };
+      service.updatePost.mockResolvedValue(updatedPost as never);
+
+      const response = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({ caption: "Frame cover", removeVideoCover: true });
+
+      expect(response.status).toBe(202);
+      expect(response.body.data.post.hasCustomVideoCover).toBe(false);
+      expect(service.updatePost).toHaveBeenCalledWith(
+        postId,
+        authorId,
+        expect.objectContaining({
+          caption: "Frame cover",
+          videoCover: null,
+          reprocessMedia: true,
+        })
+      );
+      expect(cloudinaryService.destroyUploadedAsset).toHaveBeenCalledWith(
+        "old-cover",
+        "image",
+        "authenticated"
+      );
+      expect(enqueueMock).toHaveBeenCalledWith(postId);
+    });
+
+    it("applies a single-photo crop to an existing photo post in place", async () => {
+      mockOwnedPost({ mediaType: "image", mediaItems: [] });
+      const updatedPost = {
+        ...makePost({ authorId, mediaUrl, mediaType: "image", caption: "Cropped" }),
+        status: "processing",
+        processingStatus: "VALIDATING",
+        crop: validCrop,
+        originalUrl:
+          "https://res.cloudinary.com/test-cloud/image/authenticated/posts/photo.jpg",
+        originalPublicId: `social-media-platform/${authorId}/posts/photo`,
+      };
+      service.updatePost.mockResolvedValue(updatedPost as never);
+
+      const response = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({ caption: "Cropped", crop: validCrop });
+
+      expect(response.status).toBe(202);
+      expect(response.body.data.post).toMatchObject({
+        crop: validCrop,
+        hasCustomVideoCover: false,
+        originalMediaUrl: `https://signed.example/image/social-media-platform/${authorId}/posts/photo`,
+      });
+      expect(service.updatePost).toHaveBeenCalledWith(
+        postId,
+        authorId,
+        expect.objectContaining({
+          caption: "Cropped",
+          crop: validCrop,
+          reprocessMedia: true,
+        })
+      );
+      expect(cloudinaryService.signedAuthenticatedImageUrl).toHaveBeenCalledWith(
+        `social-media-platform/${authorId}/posts/photo`,
+        "https://res.cloudinary.com/test-cloud/image/authenticated/posts/photo.jpg"
+      );
+      expect(enqueueMock).toHaveBeenCalledWith(postId);
+    });
+
+    it("rejects video editing options on a photo post and cleans up an uploaded cover", async () => {
+      mockOwnedPost({ mediaType: "image", mediaItems: [] });
+
+      const response = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({
+          caption: "Wrong type",
+          videoEdit: validVideoEdit,
+          videoCoverImage: { mediaUrl, mediaPublicId: "stray-cover" },
+        });
+
+      expect(response.status).toBe(400);
+      expect(service.updatePost).not.toHaveBeenCalled();
+      expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+      expect(cloudinaryService.destroyUploadedAsset).toHaveBeenCalledWith(
+        "stray-cover",
+        "image",
+        "authenticated"
+      );
+    });
+
+    it("rejects per-photo crops for a single-photo post or when counts do not match", async () => {
+      mockOwnedPost({ mediaType: "image", mediaItems: [] });
+      const singleMismatch = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({ caption: "nope", mediaCrops: [validCrop] });
+      expect(singleMismatch.status).toBe(400);
+      expect(service.updatePost).not.toHaveBeenCalled();
+
+      mockOwnedPost({
+        mediaType: "image",
+        mediaItems: [{ originalPublicId: "one" }, { originalPublicId: "two" }],
+      });
+      const multiMismatch = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({ caption: "nope", mediaCrops: [validCrop] });
+      expect(multiMismatch.status).toBe(400);
+      expect(service.updatePost).not.toHaveBeenCalled();
+
+      mockOwnedPost({
+        mediaType: "image",
+        mediaItems: [{ originalPublicId: "one" }, { originalPublicId: "two" }],
+      });
+      const singleCropOnMulti = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({ caption: "nope", crop: validCrop });
+      expect(singleCropOnMulti.status).toBe(400);
+      expect(service.updatePost).not.toHaveBeenCalled();
+    });
+
+    it("validates video trim ranges, cover frames, and conflicting edit options", async () => {
+      const invalidBodies = [
+        {
+          caption: "bad range",
+          videoEdit: { ...validVideoEdit, trimStart: 0.2, trimEnd: 0.1 },
+        },
+        {
+          caption: "cover outside range",
+          videoEdit: { ...validVideoEdit, coverTime: 0.5 },
+        },
+        {
+          caption: "conflicting crops",
+          crop: validCrop,
+          mediaCrops: [validCrop],
+        },
+        {
+          caption: "cover conflict",
+          videoCoverImage: { mediaUrl, mediaPublicId: "cover" },
+          removeVideoCover: true,
+        },
+        {
+          caption: "replacement with crop",
+          replacementVideo: { mediaUrl, mediaPublicId: "video-replacement" },
+          copyrightConfirmed: true,
+          crop: validCrop,
+        },
+        {
+          caption: "replacement without copyright",
+          replacementImages: [{ mediaUrl, mediaPublicId: "replacement-photo" }],
+        },
+        {
+          caption: "replacement images with video edit",
+          replacementImages: [{ mediaUrl, mediaPublicId: "replacement-photo" }],
+          copyrightConfirmed: true,
+          videoEdit: validVideoEdit,
+        },
+      ];
+
+      for (const body of invalidBodies) {
+        const response = await request(app)
+          .patch(`/api/posts/${postId}`)
+          .set("Cookie", authorizationCookie())
+          .send(body);
+        expect(response.status).toBe(400);
+      }
+      expect(service.updatePost).not.toHaveBeenCalled();
+      expect(findPostMock).not.toHaveBeenCalled();
+      expect(cloudinaryService.verifyUploadedAsset).not.toHaveBeenCalled();
+    });
+
+    it("marks the post failed when the processing queue is unavailable after an edit", async () => {
+      mockOwnedPost({ mediaType: "image", mediaItems: [] });
+      service.updatePost.mockResolvedValue({
+        ...makePost({ authorId, mediaUrl, mediaType: "image", caption: "Cropped" }),
+        status: "processing",
+        processingStatus: "VALIDATING",
+      } as never);
+      enqueueMock.mockRejectedValueOnce(new Error("queue offline"));
+
+      const response = await request(app)
+        .patch(`/api/posts/${postId}`)
+        .set("Cookie", authorizationCookie())
+        .send({ caption: "Cropped", crop: validCrop });
+
+      expect(response.status).toBe(202);
+      expect(response.body.data.processingStatus).toBe("FAILED");
+      expect(response.body.data.post).toMatchObject({
+        processingStatus: "FAILED",
+        processingError: "Media processing is temporarily unavailable",
+      });
+      expect(updateOneMock).toHaveBeenCalledWith(
+        { _id: postId, author: authorId, status: "processing" },
+        {
+          $set: {
+            processingStatus: "FAILED",
+            processingError: "Media processing is temporarily unavailable",
+          },
+        }
+      );
+    });
   });
 });

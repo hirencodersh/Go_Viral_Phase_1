@@ -27,6 +27,32 @@ interface CreatePostInput {
   };
 }
 
+export interface CropInstruction {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  aspectRatio: number;
+}
+
+export interface VideoEditInstruction {
+  trimStart: number;
+  trimEnd: number;
+  coverTime: number;
+  soundEnabled: boolean;
+}
+
+export interface PostEditSourceAssetRecord {
+  url: string;
+  publicId: string;
+}
+
+export interface PostEditSourceRecord {
+  original?: PostEditSourceAssetRecord;
+  mediaItems?: PostEditSourceAssetRecord[];
+  videoCover?: PostEditSourceAssetRecord;
+}
+
 interface UpdatePostInput {
   title?: string;
   caption: string;
@@ -49,7 +75,13 @@ interface UpdatePostInput {
     mediaUrl: string;
     originalUrl: string;
     originalPublicId: string;
+    crop?: CropInstruction;
   }>;
+  crop?: CropInstruction | null;
+  mediaCrops?: Array<CropInstruction | null>;
+  videoEdit?: VideoEditInstruction;
+  videoCover?: PostEditSourceAssetRecord | null;
+  reprocessMedia?: boolean;
 }
 
 interface PopulatedAuthor {
@@ -78,10 +110,20 @@ interface PostEntry {
     height?: number;
     aspectRatio?: number;
     format?: string;
+    crop?: CropInstruction;
+    originalUrl?: string;
+    originalPublicId?: string;
   }>;
   profileGridUrl?: string;
   posterUrl?: string;
-  videoCoverOriginalUrl?: string;
+  originalUrl?: string;
+  originalPublicId?: string;
+  videoCoverOriginalPublicId?: string;
+  crop?: CropInstruction;
+  videoTrimStart?: number;
+  videoTrimEnd?: number;
+  videoCoverTime?: number;
+  videoSoundEnabled?: boolean;
   width?: number;
   height?: number;
   aspectRatio?: number;
@@ -156,6 +198,25 @@ const decodeCursor = (cursor: string) => {
   return parsed.data;
 };
 
+// Hydrated Mongoose documents can expose an unset nested crop path as an empty
+// object ({}). Only return crops that carry complete numeric geometry so API
+// responses and clients never see a phantom crop.
+const plainCrop = (crop?: Partial<CropInstruction> | null): CropInstruction | undefined => {
+  if (!crop) return undefined;
+  const { x, y, width, height, aspectRatio } = crop;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    typeof aspectRatio !== "number" ||
+    ![x, y, width, height, aspectRatio].every(Number.isFinite)
+  ) {
+    return undefined;
+  }
+  return { x, y, width, height, aspectRatio };
+};
+
 const toPostEntry = (post: {
   _id: Types.ObjectId;
   author: PopulatedAuthor | null;
@@ -169,7 +230,15 @@ const toPostEntry = (post: {
   mediaItems?: PostMediaItemRecord[];
   profileGridUrl?: string;
   posterUrl?: string;
+  originalUrl?: string;
+  originalPublicId?: string;
   videoCoverOriginalUrl?: string;
+  videoCoverOriginalPublicId?: string;
+  crop?: CropInstruction;
+  videoTrimStart?: number;
+  videoTrimEnd?: number;
+  videoCoverTime?: number;
+  videoSoundEnabled?: boolean;
   width?: number;
   height?: number;
   aspectRatio?: number;
@@ -184,6 +253,7 @@ const toPostEntry = (post: {
     throw new AppError(500, "Post author is unavailable");
   }
   const author = post.author.profile;
+  const postCrop = plainCrop(post.crop);
 
   return {
     id: post._id.toString(),
@@ -194,16 +264,32 @@ const toPostEntry = (post: {
     isLiked: false,
     mediaUrl: post.processedUrl || post.mediaUrl,
     mediaType: post.mediaType,
-    mediaItems: post.mediaItems?.map((item) => ({
-      mediaUrl: item.processedUrl || item.mediaUrl,
-      profileGridUrl: item.profileGridUrl,
-      width: item.width,
-      height: item.height,
-      aspectRatio: item.aspectRatio,
-      format: item.format,
-    })),
+    mediaItems: post.mediaItems?.map((item) => {
+      const crop = plainCrop(item.crop);
+      return {
+        mediaUrl: item.processedUrl || item.mediaUrl,
+        profileGridUrl: item.profileGridUrl,
+        width: item.width,
+        height: item.height,
+        aspectRatio: item.aspectRatio,
+        format: item.format,
+        ...(crop ? { crop } : {}),
+        ...(item.originalUrl ? { originalUrl: item.originalUrl } : {}),
+        ...(item.originalPublicId ? { originalPublicId: item.originalPublicId } : {}),
+      };
+    }),
     profileGridUrl: post.profileGridUrl,
     posterUrl: post.posterUrl || post.videoCoverOriginalUrl,
+    ...(post.originalUrl ? { originalUrl: post.originalUrl } : {}),
+    ...(post.originalPublicId ? { originalPublicId: post.originalPublicId } : {}),
+    ...(post.videoCoverOriginalPublicId
+      ? { videoCoverOriginalPublicId: post.videoCoverOriginalPublicId }
+      : {}),
+    ...(postCrop ? { crop: postCrop } : {}),
+    ...(post.videoTrimStart !== undefined ? { videoTrimStart: post.videoTrimStart } : {}),
+    ...(post.videoTrimEnd !== undefined ? { videoTrimEnd: post.videoTrimEnd } : {}),
+    ...(post.videoCoverTime !== undefined ? { videoCoverTime: post.videoCoverTime } : {}),
+    ...(post.videoSoundEnabled !== undefined ? { videoSoundEnabled: post.videoSoundEnabled } : {}),
     width: post.width,
     height: post.height,
     aspectRatio: post.aspectRatio,
@@ -355,11 +441,27 @@ export const postService = {
         processingStatus: "VALIDATING",
         processingError: "",
         status: "processing",
-        videoTrimStart: 0,
-        videoSoundEnabled: true,
+        ...(input.videoEdit
+          ? {
+              videoTrimStart: input.videoEdit.trimStart,
+              videoTrimEnd: input.videoEdit.trimEnd,
+              videoCoverTime: input.videoEdit.coverTime,
+              videoSoundEnabled: input.videoEdit.soundEnabled,
+            }
+          : {
+              videoTrimStart: 0,
+              videoSoundEnabled: true,
+              ...(video.durationSeconds ? { videoTrimEnd: video.durationSeconds } : {}),
+            }),
+        ...(input.videoCover
+          ? {
+              videoCoverOriginalUrl: input.videoCover.url,
+              videoCoverOriginalPublicId: input.videoCover.publicId,
+            }
+          : {}),
         ...(video.width ? { width: video.width } : {}),
         ...(video.height ? { height: video.height } : {}),
-        ...(video.durationSeconds ? { durationSeconds: video.durationSeconds, videoTrimEnd: video.durationSeconds } : {}),
+        ...(video.durationSeconds ? { durationSeconds: video.durationSeconds } : {}),
         ...(video.format ? { format: video.format } : {}),
       });
       Object.assign($unset, {
@@ -369,48 +471,88 @@ export const postService = {
         profileGridPublicId: 1,
         posterUrl: 1,
         posterPublicId: 1,
-        videoCoverOriginalUrl: 1,
-        videoCoverOriginalPublicId: 1,
-        videoCoverTime: 1,
+        ...(input.videoCover ? {} : { videoCoverOriginalUrl: 1, videoCoverOriginalPublicId: 1 }),
+        ...(input.videoEdit ? {} : { videoCoverTime: 1 }),
         crop: 1,
         ...(video.width ? {} : { width: 1 }),
         ...(video.height ? {} : { height: 1 }),
-        ...(video.durationSeconds ? {} : { durationSeconds: 1, videoTrimEnd: 1 }),
+        ...(video.durationSeconds ? {} : { durationSeconds: 1 }),
+        ...(input.videoEdit || video.durationSeconds ? {} : { videoTrimEnd: 1 }),
         ...(video.format ? {} : { format: 1 }),
       });
     } else if (input.replacementImages?.length) {
       const images = input.replacementImages;
+      const isSingleImage = images.length === 1;
+      const replacementItems = images.map((image, index) => {
+        const crop = isSingleImage
+          ? input.crop ?? undefined
+          : input.mediaCrops?.[index] ?? undefined;
+        return { ...image, ...(crop ? { crop } : {}) };
+      });
       Object.assign($set, {
         mediaUrl: images[0].mediaUrl,
         mediaType: "image",
         processingStatus: "VALIDATING",
         processingError: "",
         status: "processing",
-        ...(images.length === 1
+        ...(isSingleImage
           ? {
               originalUrl: images[0].originalUrl,
               originalPublicId: images[0].originalPublicId,
+              ...(input.crop ? { crop: input.crop } : {}),
             }
           : {
-              mediaItems: images,
+              mediaItems: replacementItems,
             }),
       });
       Object.assign($unset, {
-        ...(images.length === 1
-          ? { mediaItems: 1 }
-          : { originalUrl: 1, originalPublicId: 1 }),
+        ...(isSingleImage
+          ? { mediaItems: 1, ...(input.crop ? {} : { crop: 1 }) }
+          : { originalUrl: 1, originalPublicId: 1, crop: 1 }),
         processedUrl: 1,
         processedPublicId: 1,
         profileGridUrl: 1,
         profileGridPublicId: 1,
         posterUrl: 1,
         posterPublicId: 1,
-        crop: 1,
         width: 1,
         height: 1,
         aspectRatio: 1,
         format: 1,
       });
+    } else {
+      if (input.crop !== undefined) {
+        if (input.crop === null) $unset.crop = 1;
+        else $set.crop = input.crop;
+      }
+      input.mediaCrops?.forEach((crop, index) => {
+        if (crop) $set[`mediaItems.${index}.crop`] = crop;
+        else $unset[`mediaItems.${index}.crop`] = 1;
+      });
+      if (input.videoEdit) {
+        Object.assign($set, {
+          videoTrimStart: input.videoEdit.trimStart,
+          videoTrimEnd: input.videoEdit.trimEnd,
+          videoCoverTime: input.videoEdit.coverTime,
+          videoSoundEnabled: input.videoEdit.soundEnabled,
+        });
+      }
+      if (input.videoCover !== undefined) {
+        if (input.videoCover === null) {
+          $unset.videoCoverOriginalUrl = 1;
+          $unset.videoCoverOriginalPublicId = 1;
+        } else {
+          $set.videoCoverOriginalUrl = input.videoCover.url;
+          $set.videoCoverOriginalPublicId = input.videoCover.publicId;
+        }
+      }
+      if (input.reprocessMedia) {
+        Object.assign($set, {
+          processingStatus: "VALIDATING",
+          processingError: "",
+          status: "processing",
+        });
+      }
     }
     const post = await Post.findOneAndUpdate(
       {
