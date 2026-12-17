@@ -43,7 +43,8 @@ export function ProfilePage() {
   const [profilePosts, setProfilePosts] = useState<Post[]>([]);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [followList, setFollowList] = useState<"followers" | "following" | null>(null);
-  const targetKey = userId ?? "self";
+  const isOwnProfileRoute = !userId || userId === user?.id || userId === user?._id;
+  const targetKey = isOwnProfileRoute ? "self" : userId ?? "self";
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
   const loading = resolvedKey !== targetKey;
   const [editOpen, setEditOpen] = useState(false);
@@ -57,7 +58,7 @@ export function ProfilePage() {
   useEffect(() => {
     let active = true;
 
-    const request = userId
+    const request = !isOwnProfileRoute && userId
       ? Promise.all([
           profileService.getPublicProfile(userId),
           profileService.getUserPosts(userId),
@@ -107,7 +108,7 @@ export function ProfilePage() {
     return () => {
       active = false;
     };
-  }, [targetKey, updateUser, userId]);
+  }, [isOwnProfileRoute, targetKey, updateUser, userId]);
 
   const activeProfileId = publicProfile?._id || profile?._id;
   useEffect(() => {
@@ -437,6 +438,7 @@ export function ProfilePage() {
         {followList && (profile || publicProfile) && (
           <FollowListModal
             userId={publicProfile?._id || profile?._id || ""}
+            currentUserId={user?.id}
             mode={followList}
             onClose={() => setFollowList(null)}
             onFollowChanged={handleFollowListChanged}

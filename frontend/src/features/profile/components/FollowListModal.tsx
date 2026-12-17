@@ -9,12 +9,13 @@ import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
 
 interface Props {
   userId: string;
+  currentUserId?: string;
   mode: "followers" | "following";
   onClose: () => void;
   onFollowChanged?: (userId: string, isFollowing: boolean, previousFollowing: boolean) => void;
 }
 
-export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Props) {
+export function FollowListModal({ userId, currentUserId, mode, onClose, onFollowChanged }: Props) {
   useBodyScrollLock();
   const [users, setUsers] = useState<ProfileUserRow[]>([]);
   const requestKey = `${mode}:${userId}`;
@@ -80,7 +81,11 @@ export function FollowListModal({ userId, mode, onClose, onFollowChanged }: Prop
           <div className="follow-list">
             {users.map((item) => (
               <div className="follow-list-row" key={item.id}>
-                <Link className="follow-list-person" to={`/profile/${item.id}`} onClick={onClose}>
+                <Link
+                  className="follow-list-person"
+                  to={item.id === currentUserId ? "/profile" : `/profile/${item.id}`}
+                  onClick={onClose}
+                >
                   {item.profilePhoto ? (
                     <img src={item.profilePhoto} alt="" />
                   ) : (
