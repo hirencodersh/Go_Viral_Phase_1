@@ -11,7 +11,6 @@ import {
   registerSchema,
   type RegisterFormValues,
 } from "../auth.schemas";
-import { signupTerms } from "../termsAndConditions";
 
 export function RegisterPage() {
   const { register: createAccount } = useAuth();
@@ -100,8 +99,8 @@ export function RegisterPage() {
             type="text"
             autoComplete="username"
             placeholder="Choose a username"
-            minLength={3}
-            maxLength={30}
+            minLength={4}
+            maxLength={15}
             {...register("username")}
             error={errors.username?.message}
           />
@@ -156,18 +155,6 @@ export function RegisterPage() {
             {errors.termsAccepted?.message && (
               <span className="field-error" role="alert">{errors.termsAccepted.message}</span>
             )}
-            <details className="terms-details" id="terms">
-              <summary>Review Terms and Conditions &amp; Privacy Policy</summary>
-              <div className="terms-content">
-                <p className="terms-version">Version {signupTerms.version}</p>
-                {signupTerms.sections.map((section) => (
-                  <section key={section.title} id={section.id}>
-                    <h3>{section.title}</h3>
-                    <p>{section.content}</p>
-                  </section>
-                ))}
-              </div>
-            </details>
           </div>
           <button
             className="button button-primary button-full"

@@ -31,7 +31,7 @@ export function PostImageCarousel({ post, onOpen }: Props) {
             src={activeItem.mediaUrl}
             alt={post.caption || `Post image ${activeIndex + 1}`}
             loading="lazy"
-            style={{ aspectRatio: activeItem.aspectRatio || undefined }}
+            style={{ aspectRatio: activeItem.aspectRatio || undefined, objectFit: 'contain', objectPosition: 'center' }}
           />
         </button>
       ) : (
@@ -40,7 +40,7 @@ export function PostImageCarousel({ post, onOpen }: Props) {
             src={activeItem.mediaUrl}
             alt={post.caption || `Post image ${activeIndex + 1}`}
             loading="lazy"
-            style={{ aspectRatio: activeItem.aspectRatio || undefined }}
+            style={{ aspectRatio: activeItem.aspectRatio || undefined, objectFit: 'contain', objectPosition: 'center' }}
           />
         </div>
       )}

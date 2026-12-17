@@ -515,7 +515,7 @@ export const emailService = {
       );
       throw new EmailServiceError(
         "SMTP_SEND_FAILED",
-        "Unable to send the email."
+        "Unable to send the email." 
       );
     }
   },
