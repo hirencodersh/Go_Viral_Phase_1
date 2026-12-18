@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Pause, Play } from "lucide-react";
+import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { getVideoPosterUrl } from "../postMedia";
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
   trimStart?: number;
   trimEnd?: number;
   trimSource?: boolean;
+  trimFailed?: boolean;
 }
 
 function getSourceType(src: string, sourceType?: string): string | undefined {
@@ -34,21 +35,39 @@ export function VideoPlayer({
   trimStart = 0,
   trimEnd = 0,
   trimSource = false,
+  trimFailed = false,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [measuredAspect, setMeasuredAspect] = useState<{ src: string; ratio: number } | null>(null);
   const [hasError, setHasError] = useState(false);
   const [startedSrc, setStartedSrc] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [playbackTime, setPlaybackTime] = useState(0);
-  const useTrimControls = trimSource && trimEnd > trimStart;
-  const clipStart = useTrimControls ? trimStart : 0;
-  const clipEnd = useTrimControls ? trimEnd : 0;
+  // Use the same clip controls for the source and processed exports. The
+  // source needs absolute trim times; the processed export starts at zero.
+  const useTrimControls = trimEnd > trimStart;
+  const clipStart = useTrimControls && trimSource ? trimStart : 0;
+  const clipEnd = useTrimControls
+    ? trimSource
+      ? trimEnd
+      : trimEnd - trimStart
+    : 0;
   const fallbackAspect = savedAspectRatio && Number.isFinite(savedAspectRatio) ? savedAspectRatio : 16 / 9;
   const aspectRatio = measuredAspect?.src === src ? measuredAspect.ratio : fallbackAspect;
   const resolvedPoster = poster ?? getVideoPosterUrl(src);
   const resolvedType = getSourceType(src, sourceType);
   const wrapperStyle = { "--video-aspect": aspectRatio } as CSSProperties;
+  const clipDuration = useTrimControls ? Math.max(0, clipEnd - clipStart) : 0;
+  const clipProgress = useTrimControls
+    ? Math.min(clipDuration, Math.max(0, playbackTime - clipStart))
+    : 0;
+
+  const formatTime = (time: number) => {
+    if (time < 60) return `${time.toFixed(1)}s`;
+    const totalSeconds = Math.max(0, Math.floor(time));
+    return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+  };
 
   useEffect(() => {
     if (paused) videoRef.current?.pause();
@@ -81,15 +100,6 @@ export function VideoPlayer({
   const clampToClip = (time: number) =>
     Math.min(Math.max(time, clipStart), Math.max(clipStart, clipEnd - 0.01));
 
-  const clipDuration = useTrimControls ? clipEnd - clipStart : 0;
-  const clipProgress = useTrimControls
-    ? Math.min(clipDuration, Math.max(0, playbackTime - clipStart))
-    : 0;
-  const formatTime = (time: number) => {
-    const totalSeconds = Math.max(0, Math.floor(time));
-    return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
-  };
-
   const handleSeeking = () => {
     const video = videoRef.current;
     if (!video || !useTrimControls) return;
@@ -117,7 +127,7 @@ export function VideoPlayer({
         ref={videoRef}
         className="video-player-native"
         poster={resolvedPoster}
-        controls={!useTrimControls}
+        controls={!useTrimControls && !trimFailed}
         playsInline
         preload="metadata"
         onLoadedMetadata={updateAspectRatio}
@@ -136,7 +146,9 @@ export function VideoPlayer({
         onError={() => setHasError(true)}
         aria-label="Video player with original audio"
         onTimeUpdateCapture={() => {
-          if (videoRef.current && useTrimControls) setPlaybackTime(videoRef.current.currentTime);
+          if (videoRef.current && useTrimControls) {
+            setPlaybackTime(videoRef.current.currentTime);
+          }
         }}
       >
         <source src={src} type={resolvedType} />
@@ -159,7 +171,7 @@ export function VideoPlayer({
           <input
             type="range"
             min={0}
-            max={clipDuration}
+            max={clipDuration || 0.01}
             step={0.01}
             value={clipProgress}
             aria-label="Seek within selected video segment"
@@ -170,9 +182,36 @@ export function VideoPlayer({
             }}
           />
           <span className="video-player-trim-time">{formatTime(clipDuration)}</span>
+          <button
+            type="button"
+            aria-label={isMuted ? "Unmute video" : "Mute video"}
+            onClick={() => {
+              const video = videoRef.current;
+              if (!video) return;
+              video.muted = !video.muted;
+              setIsMuted(video.muted);
+            }}
+          >
+            {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            aria-label="View video fullscreen"
+            onClick={() => {
+              const video = videoRef.current;
+              if (video?.requestFullscreen) void video.requestFullscreen();
+            }}
+          >
+            <Maximize aria-hidden="true" />
+          </button>
         </div>
       )}
-      {(resolvedPoster || useTrimControls) && startedSrc !== src && !hasError && (
+      {trimFailed && (
+        <div className="video-player-status video-player-error" role="status">
+          The trimmed video could not be prepared.
+        </div>
+      )}
+      {!trimFailed && (resolvedPoster || useTrimControls) && startedSrc !== src && !hasError && (
         <button
           className="video-player-cover"
           type="button"

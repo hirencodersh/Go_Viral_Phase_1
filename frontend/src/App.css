@@ -1401,7 +1401,7 @@
 .post-card-media > .post-card-video { width: 100%; max-height: 80dvh; aspect-ratio: var(--video-aspect, 16 / 9); }
 .video-player { position: relative; width: 100%; overflow: hidden; background: #101510; border-radius: 10px; }
 .video-player-native { display: block; width: 100%; height: auto; max-height: min(80dvh, 420px); aspect-ratio: var(--video-aspect, 16 / 9); object-fit: contain; background: #101510; border-radius: 10px; }
-.video-player-trim-controls { position: absolute; z-index: 3; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: auto auto minmax(40px, 1fr) auto; align-items: center; gap: 10px; padding: 20px 12px 9px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.82)); }
+.video-player-trim-controls { position: absolute; z-index: 3; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: auto auto minmax(40px, 1fr) auto auto auto; align-items: center; gap: 6px; padding: 20px 10px 8px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.82)); }
 .video-player-trim-controls button { display: grid; width: 28px; height: 28px; padding: 4px; place-items: center; color: inherit; background: transparent; border: 0; cursor: pointer; }
 .video-player-trim-controls button svg { width: 18px; height: 18px; }
 .video-player-trim-time { min-width: max-content; color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }

@@ -120,8 +120,10 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
               trimEnd={post.videoTrimEnd}
               trimSource={
                 post.status === "processing" ||
-                post.processingStatus !== "READY"
+                (post.processingStatus !== undefined &&
+                  post.processingStatus !== "READY")
               }
+              trimFailed={post.processingStatus === "FAILED"}
             />
           ) : (
             <PostImageCarousel post={post} />

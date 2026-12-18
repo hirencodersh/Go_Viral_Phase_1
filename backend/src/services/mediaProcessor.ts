@@ -17,6 +17,8 @@ import { buildVideoEncodeArgs } from "./videoProcessing";
 
 const execFileAsync = promisify(execFile);
 const VIDEO_RATIO_ERROR = "Please upload a video between landscape 1.91:1 and vertical 9:16";
+const VIDEO_COVER_WIDTH = 720;
+const VIDEO_COVER_HEIGHT = 960; // 3:4, matching the profile grid tiles.
 const VIDEO_TOOLS_MISSING_ERROR = "Video processing requires FFmpeg and FFprobe. Install them or set FFMPEG_PATH and FFPROBE_PATH.";
 const ffmpegExecutable = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
 const ffprobeExecutable = process.env.FFPROBE_PATH?.trim() || "ffprobe";
@@ -236,11 +238,11 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
     const coverPath = path.join(directory, `cover.${coverFormat}`);
     await download(privateDownloadUrl(post.videoCoverOriginalPublicId, coverFormat, "image"), coverPath, 60_000);
     await sharp(coverPath, { limitInputPixels: 100_000_000 }).rotate()
-      .resize(outputStream.width, outputStream.height, { fit: "cover", position: "centre" })
+      .resize(VIDEO_COVER_WIDTH, VIDEO_COVER_HEIGHT, { fit: "cover", position: "centre" })
       .jpeg({ quality: 88 }).toFile(posterPath);
   } else {
     const posterAt = Math.min(coverTime, Math.max(0, duration - 0.05));
-    const posterFilter = `scale=${outputStream.width}:${outputStream.height}:force_original_aspect_ratio=increase,crop=${outputStream.width}:${outputStream.height}`;
+    const posterFilter = `scale=${VIDEO_COVER_WIDTH}:${VIDEO_COVER_HEIGHT}:force_original_aspect_ratio=increase,crop=${VIDEO_COVER_WIDTH}:${VIDEO_COVER_HEIGHT}`;
     await runMediaCommand(ffmpegExecutable, ["-y", "-ss", posterAt.toFixed(3), "-i", inputPath, "-frames:v", "1", "-vf", posterFilter, "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
   }
   console.info(`Media job ${post.id}: uploading processed video and thumbnails`);

@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   CROP_RATIO_OPTIONS,
+  VIDEO_COVER_ASPECT_RATIO,
   type PostMediaEditorController,
 } from "../usePostMediaEditor";
 
@@ -473,13 +474,13 @@ export function PostMediaEditorView({
               {videoCoverFileUrl ? (
                 <div
                   className="video-cover-crop-stage"
-                  style={{ aspectRatio: String(videoPreviewAspectRatio) }}
+                  style={{ aspectRatio: String(VIDEO_COVER_ASPECT_RATIO) }}
                 >
                   <Cropper
                     image={videoCoverFileUrl}
                     crop={videoCoverCropPosition}
                     zoom={videoCoverCropZoom}
-                    aspect={videoPreviewAspectRatio}
+                    aspect={VIDEO_COVER_ASPECT_RATIO}
                     onCropChange={(position) => {
                       controller.setVideoCoverCropPosition(position);
                       controller.setVideoCoverCropArea(null);
@@ -497,7 +498,7 @@ export function PostMediaEditorView({
               ) : hasExistingCustomCover && customCoverUrl && !removeCustomCover ? (
                 <div
                   className="video-cover-current-preview"
-                  style={{ aspectRatio: String(videoPreviewAspectRatio) }}
+                  style={{ aspectRatio: String(VIDEO_COVER_ASPECT_RATIO) }}
                 >
                   <img src={customCoverUrl} alt="Current cover photo" />
                 </div>

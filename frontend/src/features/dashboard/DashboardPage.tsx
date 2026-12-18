@@ -97,7 +97,7 @@ export function DashboardPage() {
   };
 
   const handlePostCreated = (post: Post) => {
-    setPosts((current) => [post, ...current]);
+    setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
     setPostsError(null);
   };
 

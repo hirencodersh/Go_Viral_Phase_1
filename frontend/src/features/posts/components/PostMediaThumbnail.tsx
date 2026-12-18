@@ -8,7 +8,7 @@ interface Props {
 }
 
 /**
- * Renders a consistent square thumbnail for image and video posts in profile grids,
+ * Renders a consistent thumbnail for image and video posts in profile grids,
  * deriving a Cloudinary poster for videos with a muted metadata-frame fallback.
  */
 export function PostMediaThumbnail({ post }: Props) {
@@ -39,7 +39,8 @@ export function PostMediaThumbnail({ post }: Props) {
   };
 
   if (post.mediaType === "video") {
-    const posterUrl = posterFailed ? undefined : (post.profileGridUrl || post.posterUrl || getVideoPosterUrl(post.mediaUrl));
+    // The 3:4 poster is the canonical video cover used in profile and feed.
+    const posterUrl = posterFailed ? undefined : (post.posterUrl || post.profileGridUrl || getVideoPosterUrl(post.mediaUrl));
 
     return (
       <>

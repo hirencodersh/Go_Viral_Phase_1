@@ -144,12 +144,28 @@ function watchPostProcessing(postId: string): void {
   activeProcessingWatchers.set(postId, initialTimer);
 }
 
+function watchPendingPosts(posts: Post[]): void {
+  posts.forEach((post) => {
+    // The processing endpoint is owner-only. An original media URL is only
+    // returned to the owner, so use it to avoid polling other users' posts.
+    if (
+      post.status === "processing" &&
+      post.processingStatus !== "FAILED" &&
+      post.originalMediaUrl
+    ) {
+      watchPostProcessing(post.id);
+    }
+  });
+}
+
 export const postsApi = {
   async getFeed(signal?: AbortSignal): Promise<Post[]> {
     const response = await apiClient.get<ApiEnvelope<Post[]>>("/posts", {
       signal,
     });
-    return response.data.data;
+    const posts = response.data.data;
+    watchPendingPosts(posts);
+    return posts;
   },
 
   async getPost(postId: string, signal?: AbortSignal): Promise<Post> {
@@ -157,7 +173,9 @@ export const postsApi = {
       `/posts/${encodeURIComponent(postId)}`,
       { signal }
     );
-    return response.data.data;
+    const post = response.data.data;
+    watchPendingPosts([post]);
+    return post;
   },
 
   async getProcessingStatus(
@@ -181,7 +199,9 @@ export const postsApi = {
         signal,
       }
     );
-    return response.data.data;
+    const page = response.data.data;
+    watchPendingPosts(page.posts);
+    return page;
   },
 
   async createPost(
@@ -248,6 +268,9 @@ export const postsApi = {
     const post = "post" in result ? result.post : result;
     if (!("author" in post) || !post.author || !post.id) {
       throw new Error("The server accepted the upload but did not return the post details. Please refresh your profile.");
+    }
+    if (post.status === "processing" && post.processingStatus !== "FAILED") {
+      watchPostProcessing(post.id);
     }
     return post;
   },

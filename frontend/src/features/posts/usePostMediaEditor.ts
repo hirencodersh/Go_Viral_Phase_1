@@ -53,6 +53,8 @@ export const CROP_RATIO_OPTIONS = [
 
 export const VIDEO_RATIO_ERROR =
   "Please upload a video between landscape 1.91:1 and vertical 9:16";
+/** Video covers use the profile grid's 3:4 crop, within the accepted video ratio range. */
+export const VIDEO_COVER_ASPECT_RATIO = 3 / 4;
 export const VIDEO_MIN_TRIM_DURATION = 0.05;
 
 export const roundVideoTime = (value: number): number =>
@@ -716,18 +718,26 @@ export function usePostMediaEditor(
       { type: "image/jpeg" }
     );
     const bitmap = await createImageBitmap(file);
-    const area: Area = {
-      x: 0,
-      y: 0,
-      width: bitmap.width,
-      height: bitmap.height,
-    };
+    const imageAspectRatio = bitmap.width / bitmap.height;
+    const cropArea: Area = imageAspectRatio > VIDEO_COVER_ASPECT_RATIO
+      ? {
+          x: (bitmap.width - bitmap.height * VIDEO_COVER_ASPECT_RATIO) / 2,
+          y: 0,
+          width: bitmap.height * VIDEO_COVER_ASPECT_RATIO,
+          height: bitmap.height,
+        }
+      : {
+          x: 0,
+          y: (bitmap.height - bitmap.width / VIDEO_COVER_ASPECT_RATIO) / 2,
+          width: bitmap.width,
+          height: bitmap.width / VIDEO_COVER_ASPECT_RATIO,
+        };
     bitmap.close();
     setVideoCoverFile(file);
     setVideoCoverFileUrl(URL.createObjectURL(file));
     setVideoCoverCropPosition({ x: 0, y: 0 });
     setVideoCoverCropZoom(1);
-    setVideoCoverCropArea(area);
+    setVideoCoverCropArea(cropArea);
     setVideoCoverCropPreview(null);
     setRemoveCustomCover(false);
     setVideoDirty(true);
