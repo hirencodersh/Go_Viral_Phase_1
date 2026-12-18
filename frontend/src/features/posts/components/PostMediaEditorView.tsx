@@ -27,27 +27,98 @@ const ratioLabel = (aspect: number) =>
   aspect === 1 ? "1:1" : Math.abs(aspect - 4 / 5) < 0.001 ? "4:5" : "1.91:1";
 
 interface VideoTrimSelectorProps {
+  src: string;
   duration: number;
   start: number;
   end: number;
-  poster: string;
   disabled: boolean;
   onStartChange: (value: number) => void;
   onEndChange: (value: number) => void;
 }
 
 function VideoTrimSelector({
+  src,
   duration,
   start,
   end,
-  poster,
   disabled,
   onStartChange,
   onEndChange,
 }: VideoTrimSelectorProps) {
   const dragHandle = useRef<"start" | "end" | null>(null);
+  const [frames, setFrames] = useState<string[]>([]);
   const startPercent = duration > 0 ? (start / duration) * 100 : 0;
   const endPercent = duration > 0 ? (end / duration) * 100 : 100;
+
+  useEffect(() => {
+    setFrames([]);
+    if (!src || duration <= 0) return;
+    let cancelled = false;
+    const video = document.createElement("video");
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+    video.crossOrigin = "anonymous";
+    video.src = src;
+
+    const waitFor = (eventName: "loadedmetadata" | "loadeddata" | "seeked") =>
+      new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          cleanup();
+          reject(new Error("Video trim previews timed out"));
+        }, 8000);
+        const cleanup = () => {
+          window.clearTimeout(timeout);
+          video.removeEventListener(eventName, onReady);
+          video.removeEventListener("error", onError);
+        };
+        const onReady = () => { cleanup(); resolve(); };
+        const onError = () => { cleanup(); reject(new Error("Video trim previews unavailable")); };
+        video.addEventListener(eventName, onReady, { once: true });
+        video.addEventListener("error", onError, { once: true });
+      });
+
+    const captureFrames = async () => {
+      try {
+        if (video.readyState < 1) await waitFor("loadedmetadata");
+        if (video.readyState < 2) await waitFor("loadeddata");
+        const count = 6;
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 320 / (video.videoWidth || 320));
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        const captured: string[] = [];
+        for (let index = 0; index < count; index += 1) {
+          if (cancelled) return;
+          const time = Math.min(
+            Math.max(0, duration - 0.05),
+            (duration * index) / (count - 1)
+          );
+          if (Math.abs(video.currentTime - time) > 0.01) {
+            const seeked = waitFor("seeked");
+            video.currentTime = time;
+            await seeked;
+          }
+          if (cancelled) return;
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          captured.push(canvas.toDataURL("image/jpeg", 0.72));
+        }
+        if (!cancelled) setFrames(captured);
+      } catch {
+        if (!cancelled) setFrames([]);
+      }
+    };
+
+    void captureFrames();
+    video.load();
+    return () => {
+      cancelled = true;
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [src, duration]);
 
   const valueAtPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -117,8 +188,8 @@ function VideoTrimSelector({
       >
         <div className="video-trim-thumbnails" aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
-            poster ? (
-              <img key={index} src={poster} alt="" />
+            frames[index] ? (
+              <img key={index} src={frames[index]} alt="" />
             ) : (
               <span key={index} />
             )
@@ -179,49 +250,19 @@ function VideoCoverFrameSelector({
   selectedTime,
   disabled,
   onSelect,
+  onPreview,
 }: {
   src: string;
   duration: number;
   selectedTime: number;
   disabled: boolean;
-  onSelect: (time: number) => void;
+  onSelect: (time: number, frameUrl: string) => void;
+  onPreview: (url: string) => void;
 }) {
   const [frames, setFrames] = useState<VideoCoverFrame[]>([]);
-  const stripRef = useRef<HTMLDivElement>(null);
-  const dragHandle = useRef<"start" | "end" | null>(null);
-  const [selection, setSelection] = useState({ start: 0, end: 0 });
 
   useEffect(() => {
-    if (!duration) return;
-    const width = duration / 5;
-    const start = Math.max(0, Math.min(duration - width, selectedTime - width / 2));
-    setSelection({ start, end: start + width });
-  }, [src, duration]);
-
-  const timeAtPointer = (clientX: number) => {
-    const bounds = stripRef.current?.getBoundingClientRect();
-    if (!bounds?.width || !duration) return 0;
-    const progress = Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width));
-    return progress * duration;
-  };
-
-  const updateSelectionEdge = (edge: "start" | "end", time: number) => {
-    const minGap = Math.max(0.05, duration / 100);
-    const next = edge === "start"
-      ? { start: Math.min(Math.max(0, time), selection.end - minGap), end: selection.end }
-      : { start: selection.start, end: Math.max(Math.min(duration, time), selection.start + minGap) };
-    setSelection(next);
-    onSelect((next.start + next.end) / 2);
-  };
-
-  const startDraggingEdge = (edge: "start" | "end", event: ReactPointerEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    dragHandle.current = edge;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  useEffect(() => {
+    setFrames([]);
     let cancelled = false;
     const video = document.createElement("video");
     video.muted = true;
@@ -244,12 +285,12 @@ function VideoCoverFrameSelector({
             video.addEventListener("error", () => reject(new Error("Video frame preview unavailable")), { once: true });
           });
         }
-        const frameCount = 5;
+        const frameCount = 7;
         const frameTimes = Array.from({ length: frameCount }, (_, index) =>
           Math.min(Math.max(0, duration - 0.05), (duration * index) / (frameCount - 1))
         );
         const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 240 / (video.videoWidth || 240));
+        const scale = Math.min(1, 960 / (video.videoWidth || 960));
         canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
         canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
         const context = canvas.getContext("2d");
@@ -293,12 +334,7 @@ function VideoCoverFrameSelector({
 
   if (!frames.length) return null;
   return (
-    <div
-      ref={stripRef}
-      className={`video-cover-frame-strip${disabled ? " is-disabled" : ""}`}
-      role="group"
-      aria-label="Choose a cover frame by dragging the start or end cover handles."
-    >
+    <div className={`video-cover-frame-strip${disabled ? " is-disabled" : ""}`} role="group" aria-label="Choose a cover frame">
       {frames.map((frame, index) => (
         <button
           key={`${frame.time}-${index}`}
@@ -308,62 +344,16 @@ function VideoCoverFrameSelector({
           aria-label={`Use frame at ${frame.time.toFixed(1)} seconds as the cover`}
           aria-pressed={index === selectedFrameIndex}
           onClick={() => {
-            const width = selection.end - selection.start;
-            const start = Math.max(0, Math.min(duration - width, frame.time - width / 2));
-            setSelection({ start, end: start + width });
-            onSelect(frame.time);
+            onSelect(frame.time, frame.url);
           }}
+          onMouseEnter={() => onPreview(frame.url)}
+          onMouseLeave={() => onPreview("")}
+          onFocus={() => onPreview(frame.url)}
+          onBlur={() => onPreview("")}
         >
           <img src={frame.url} alt="" />
         </button>
       ))}
-      <div
-        className="video-cover-current-frame"
-        aria-hidden="true"
-        style={{
-          left: `${(Math.min(duration, Math.max(0, selectedTime)) / Math.max(duration, 0.01)) * 100}%`,
-          width: `${100 / frames.length}%`,
-        }}
-      />
-      <div
-        className="video-cover-selection-window"
-        style={{
-          left: `${(selection.start / Math.max(duration, 0.01)) * 100}%`,
-          width: `${((selection.end - selection.start) / Math.max(duration, 0.01)) * 100}%`,
-        }}
-      >
-        {(["start", "end"] as const).map((edge) => {
-          const value = edge === "start" ? selection.start : selection.end;
-          return (
-            <button
-              key={edge}
-              type="button"
-              className={`video-cover-selection-handle video-cover-selection-handle-${edge}`}
-              disabled={disabled || !duration}
-              role="slider"
-              aria-label={`Cover selection ${edge}`}
-              aria-valuemin={0}
-              aria-valuemax={duration}
-              aria-valuenow={value}
-              onPointerDown={(event) => startDraggingEdge(edge, event)}
-              onPointerMove={(event) => {
-                if (dragHandle.current !== edge) return;
-                updateSelectionEdge(edge, timeAtPointer(event.clientX));
-              }}
-              onPointerUp={(event) => {
-                dragHandle.current = null;
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-              }}
-              onPointerCancel={() => { dragHandle.current = null; }}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                event.preventDefault();
-                updateSelectionEdge(edge, value + (event.key === "ArrowRight" ? 0.1 : -0.1));
-              }}
-            />
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -396,7 +386,6 @@ export function PostMediaEditorView({
     videoTrimEnd,
     videoCoverTime,
     videoSoundEnabled,
-    videoPreviewPoster,
     videoPreviewAspectRatio,
     videoPreviewError,
     coverPreviewUrl,
@@ -407,6 +396,7 @@ export function PostMediaEditorView({
     hasExistingCustomCover,
     removeCustomCover,
   } = controller;
+  const [hoveredCoverPreview, setHoveredCoverPreview] = useState("");
 
   if (!previewUrl || mediaKind === null) return null;
 
@@ -445,6 +435,9 @@ export function PostMediaEditorView({
                 style={{ width: "100%", height: "100%", objectFit: "contain" }}
               />
             )}
+            {hoveredCoverPreview && !videoPreviewError && (
+              <img className="video-hover-frame-preview" src={hoveredCoverPreview} alt="Preview of hovered cover frame" />
+            )}
           </div>
           <aside className="video-edit-controls">
             <section className="video-edit-control-section">
@@ -469,8 +462,11 @@ export function PostMediaEditorView({
                 duration={videoDuration}
                 selectedTime={videoCoverTime}
                 disabled={disabled || !videoDuration}
-                onSelect={(time) => {
-                  controller.useFrameAsCover();
+                onPreview={setHoveredCoverPreview}
+                onSelect={(time, frameUrl) => {
+                  void controller
+                    .selectVideoCoverFrame(frameUrl)
+                    .catch(() => controller.setMediaError("Could not prepare this cover frame. Please select it again."));
                   controller.setVideoCoverTimeValue(time);
                 }}
               />
@@ -511,10 +507,10 @@ export function PostMediaEditorView({
             <section className="video-edit-control-section">
               <h3>Trim</h3>
               <VideoTrimSelector
+                src={previewUrl}
                 duration={videoDuration}
                 start={videoTrimStart}
                 end={videoTrimEnd}
-                poster={videoPreviewPoster}
                 disabled={disabled || !videoDuration}
                 onStartChange={controller.setVideoTrimStartValue}
                 onEndChange={controller.setVideoTrimEndValue}

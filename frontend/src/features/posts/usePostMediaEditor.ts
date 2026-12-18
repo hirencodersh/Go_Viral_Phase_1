@@ -670,7 +670,6 @@ export function usePostMediaEditor(
     );
     setVideoState((current) => ({ ...current, coverTime: nextCover }));
     setVideoDirty(true);
-    seekVideoPreview(nextCover);
   };
 
   const setVideoSoundEnabledValue = (enabled: boolean) => {
@@ -705,12 +704,33 @@ export function usePostMediaEditor(
     setVideoCoverCropZoom(1);
   };
 
-  const useFrameAsCover = () => {
-    setVideoCoverFile(null);
-    setVideoCoverFileUrl("");
-    setVideoCoverCropArea(null);
+  const selectVideoCoverFrame = async (frameUrl: string) => {
+    const response = await fetch(frameUrl);
+    const blob = await response.blob();
+    if (!blob.type.startsWith("image/")) {
+      throw new Error("Could not prepare the selected cover frame.");
+    }
+    const file = new File(
+      [blob],
+      `${firstVideo?.name.replace(/\.[^.]+$/, "") || "video"}-cover.jpg`,
+      { type: "image/jpeg" }
+    );
+    const bitmap = await createImageBitmap(file);
+    const area: Area = {
+      x: 0,
+      y: 0,
+      width: bitmap.width,
+      height: bitmap.height,
+    };
+    bitmap.close();
+    setVideoCoverFile(file);
+    setVideoCoverFileUrl(URL.createObjectURL(file));
+    setVideoCoverCropPosition({ x: 0, y: 0 });
+    setVideoCoverCropZoom(1);
+    setVideoCoverCropArea(area);
     setVideoCoverCropPreview(null);
-    setRemoveCustomCover(true);
+    setRemoveCustomCover(false);
+    setVideoDirty(true);
   };
 
   const keepExistingCover = () => {
@@ -841,7 +861,7 @@ export function usePostMediaEditor(
     hasExistingCustomCover,
     customCoverUrl,
     removeCustomCover,
-    useFrameAsCover,
+    selectVideoCoverFrame,
     keepExistingCover,
     coverPreviewUrl,
     getVideoEditPayload,

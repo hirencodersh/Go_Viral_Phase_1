@@ -546,6 +546,12 @@ export const postService = {
           $set.videoCoverOriginalPublicId = input.videoCover.publicId;
         }
       }
+      // Show the newly selected source cover while the regenerated poster is
+      // processing. Otherwise the response and feed keep preferring the old
+      // derived poster over videoCoverOriginalUrl.
+      if (input.videoEdit || input.videoCover !== undefined) {
+        $unset.posterUrl = 1;
+      }
       if (input.reprocessMedia) {
         Object.assign($set, {
           processingStatus: "VALIDATING",

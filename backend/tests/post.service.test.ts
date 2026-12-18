@@ -323,6 +323,7 @@ describe("postService.getExploreFeed", () => {
           processingError: "",
           status: "processing",
         },
+        $unset: { posterUrl: 1 },
       },
       { new: true, runValidators: true }
     );
@@ -371,6 +372,7 @@ describe("postService.getExploreFeed", () => {
         $unset: {
           videoCoverOriginalUrl: 1,
           videoCoverOriginalPublicId: 1,
+          posterUrl: 1,
         },
       },
       { new: true, runValidators: true }
