@@ -21,9 +21,7 @@ const imageItemSchema = uploadedAssetSchema.extend({
 }).strict();
 
 const videoEditRangeIsValid = (videoEdit: z.infer<typeof videoEditSchema>) =>
-  videoEdit.trimStart < videoEdit.trimEnd &&
-  videoEdit.coverTime >= videoEdit.trimStart &&
-  videoEdit.coverTime <= videoEdit.trimEnd;
+  videoEdit.trimStart < videoEdit.trimEnd;
 
 export const createPostSchema = z.object({
   mediaUrl: z.string().url().max(2048).optional(),

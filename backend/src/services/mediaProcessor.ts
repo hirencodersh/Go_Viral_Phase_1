@@ -13,7 +13,7 @@ import type { HydratedDocument } from "mongoose";
 import { Post, type PostMediaItemRecord, type PostRecord } from "../models/Post";
 import { privateDownloadUrl, uploadProcessedAsset, uploadProcessedFile, destroyUploadedAsset } from "./cloudinary.service";
 import type { MediaProcessingJob } from "./mediaQueue";
-import { buildVideoEncodeArgs, getVideoPosterTimestamp } from "./videoProcessing";
+import { buildVideoEncodeArgs } from "./videoProcessing";
 
 const execFileAsync = promisify(execFile);
 const VIDEO_RATIO_ERROR = "Please upload a video between landscape 1.91:1 and vertical 9:16";
@@ -208,8 +208,8 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
     throw new Error("The selected video trim range is invalid");
   }
   const clipDuration = trimEnd - trimStart;
-  const coverTime = post.videoCoverTime ?? Math.min(trimEnd, trimStart + 1);
-  if (!Number.isFinite(coverTime) || coverTime < trimStart || coverTime > trimEnd) {
+  const coverTime = post.videoCoverTime ?? Math.min(Math.max(0, duration - 0.05), trimStart + 1);
+  if (!Number.isFinite(coverTime) || coverTime < 0 || coverTime > duration) {
     throw new Error("The selected video cover frame is invalid");
   }
   const videoPath = path.join(directory, "processed.mp4");
@@ -239,8 +239,9 @@ async function processVideo(post: MediaPost, inputPath: string, directory: strin
       .resize(outputStream.width, outputStream.height, { fit: "cover", position: "centre" })
       .jpeg({ quality: 88 }).toFile(posterPath);
   } else {
-    const posterAt = getVideoPosterTimestamp(coverTime, trimStart, clipDuration);
-    await runMediaCommand(ffmpegExecutable, ["-y", "-ss", posterAt.toFixed(3), "-i", videoPath, "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
+    const posterAt = Math.min(coverTime, Math.max(0, duration - 0.05));
+    const posterFilter = `scale=${outputStream.width}:${outputStream.height}:force_original_aspect_ratio=increase,crop=${outputStream.width}:${outputStream.height}`;
+    await runMediaCommand(ffmpegExecutable, ["-y", "-ss", posterAt.toFixed(3), "-i", inputPath, "-frames:v", "1", "-vf", posterFilter, "-q:v", "3", posterPath], { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
   }
   console.info(`Media job ${post.id}: uploading processed video and thumbnails`);
   const videoAsset = await uploadProcessedFile(videoPath, `${post.author.toString()}/posts/${post.id}/processed`, "video", "mp4");

@@ -14,7 +14,11 @@ export function LoginPage() {
   const { login, initializationError } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const navigationState = location.state as { email?: string; emailVerified?: boolean } | null;
+  const navigationState = location.state as {
+    email?: string;
+    emailVerified?: boolean;
+    from?: { pathname?: string; search?: string; hash?: string };
+  } | null;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -31,7 +35,19 @@ export function LoginPage() {
     setSubmitError(null);
     try {
       await login(values);
-      navigate("/dashboard", { replace: true, state: { showWelcome: true } });
+      const returnTo = navigationState?.from;
+      const destination =
+        returnTo?.pathname?.startsWith("/") && returnTo.pathname !== "/login"
+          ? {
+              pathname: returnTo.pathname,
+              search: returnTo.search ?? "",
+              hash: returnTo.hash ?? "",
+            }
+          : "/dashboard";
+      navigate(destination, {
+        replace: true,
+        ...(destination === "/dashboard" ? { state: { showWelcome: true } } : {}),
+      });
     } catch (error) {
       if (isAgeRestrictedError(error)) {
         navigate("/dashboard/age-restricted", { replace: true });

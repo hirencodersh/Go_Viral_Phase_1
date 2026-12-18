@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Post } from "../posts.api";
 
@@ -12,14 +12,44 @@ export function PostImageCarousel({ post, onOpen }: Props) {
     ? post.mediaItems
     : [{ mediaUrl: post.mediaUrl, aspectRatio: post.aspectRatio }];
   const [activeIndex, setActiveIndex] = useState(0);
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const didSwipe = useRef(false);
   const activeItem = items[activeIndex] ?? items[0];
 
   const move = (direction: -1 | 1) => {
-    setActiveIndex((current) => (current + direction + items.length) % items.length);
+    setActiveIndex((current) => Math.max(0, Math.min(items.length - 1, current + direction)));
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "touch" || items.length < 2) return;
+    if (!(event.target as HTMLElement).closest(".post-media-detail-button, .post-carousel-detail-image")) return;
+    pointerStart.current = { x: event.clientX, y: event.clientY };
+    didSwipe.current = false;
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pointerStart.current) return;
+    const deltaX = event.clientX - pointerStart.current.x;
+    const deltaY = event.clientY - pointerStart.current.y;
+    pointerStart.current = null;
+    if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return;
+    didSwipe.current = true;
+    move(deltaX < 0 ? 1 : -1);
   };
 
   return (
-    <div className="post-image-carousel">
+    <div
+      className="post-image-carousel"
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => { pointerStart.current = null; }}
+      onClickCapture={(event) => {
+        if (!didSwipe.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        didSwipe.current = false;
+      }}
+    >
       {onOpen ? (
         <button
           type="button"
@@ -46,12 +76,16 @@ export function PostImageCarousel({ post, onOpen }: Props) {
       )}
       {items.length > 1 && (
         <>
-          <button className="post-carousel-arrow previous" type="button" onClick={() => move(-1)} aria-label="Previous image">
-            <ChevronLeft aria-hidden="true" />
-          </button>
-          <button className="post-carousel-arrow next" type="button" onClick={() => move(1)} aria-label="Next image">
-            <ChevronRight aria-hidden="true" />
-          </button>
+          {activeIndex > 0 && (
+            <button className="post-carousel-arrow previous" type="button" onClick={() => move(-1)} aria-label="Previous image">
+              <ChevronLeft aria-hidden="true" />
+            </button>
+          )}
+          {activeIndex < items.length - 1 && (
+            <button className="post-carousel-arrow next" type="button" onClick={() => move(1)} aria-label="Next image">
+              <ChevronRight aria-hidden="true" />
+            </button>
+          )}
           <span className="post-carousel-count" aria-live="polite">{activeIndex + 1} / {items.length}</span>
           <div className="post-carousel-dots" role="group" aria-label="Choose post image">
             {items.map((item, index) => (

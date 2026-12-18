@@ -111,7 +111,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
         >
           {post.mediaType === "video" ? (
             <VideoPlayer
-              key={post.mediaUrl}
+              key={`${post.mediaUrl}:${post.posterUrl ?? ""}`}
               src={post.mediaUrl}
               poster={post.posterUrl}
               aspectRatio={post.aspectRatio}

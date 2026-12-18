@@ -170,8 +170,8 @@ const clampVideoStateForDuration = (
     start = Math.max(0, end - minGap);
   }
   let cover =
-    state.coverTime === null ? Math.min(1, end) : roundVideoTime(state.coverTime);
-  cover = clamp(cover, start, end);
+    state.coverTime === null ? Math.min(1, duration) : roundVideoTime(state.coverTime);
+  cover = clamp(cover, 0, duration);
   return {
     ...state,
     duration,
@@ -309,6 +309,7 @@ export function usePostMediaEditor(
     const video = document.createElement("video");
     video.preload = "metadata";
     video.muted = true;
+    video.crossOrigin = "anonymous";
     video.src = previewUrl;
 
     const handleLoadedMetadata = () => {
@@ -358,8 +359,8 @@ export function usePostMediaEditor(
     const video = document.createElement("video");
     video.preload = "auto";
     video.muted = true;
-    video.playsInline = true;
     video.crossOrigin = "anonymous";
+    video.playsInline = true;
     video.src = previewUrl;
 
     const captureFrame = () => {
@@ -635,10 +636,6 @@ export function usePostMediaEditor(
     setVideoState((current) => ({
       ...current,
       trimStart: nextStart,
-      coverTime:
-        current.coverTime === null
-          ? null
-          : clamp(current.coverTime, nextStart, current.trimEnd),
     }));
     setVideoDirty(true);
     seekVideoPreview(nextStart);
@@ -660,10 +657,6 @@ export function usePostMediaEditor(
     setVideoState((current) => ({
       ...current,
       trimEnd: nextEnd,
-      coverTime:
-        current.coverTime === null
-          ? null
-          : clamp(current.coverTime, current.trimStart, nextEnd),
     }));
     setVideoDirty(true);
     seekVideoPreview(Math.max(videoState.trimStart, nextEnd - 0.03));
@@ -672,8 +665,8 @@ export function usePostMediaEditor(
   const setVideoCoverTimeValue = (value: number) => {
     const nextCover = clamp(
       roundVideoTime(value),
-      videoState.trimStart,
-      videoState.trimEnd || videoState.trimStart
+      0,
+      videoState.duration
     );
     setVideoState((current) => ({ ...current, coverTime: nextCover }));
     setVideoDirty(true);
@@ -767,8 +760,8 @@ export function usePostMediaEditor(
       coverTime === null ||
       trimStart >= trimEnd ||
       trimEnd > videoState.duration + 0.001 ||
-      coverTime < trimStart - 0.001 ||
-      coverTime > trimEnd + 0.001
+      coverTime < -0.001 ||
+      coverTime > videoState.duration + 0.001
     ) {
       return "Choose a valid trim range and cover frame.";
     }

@@ -2,6 +2,8 @@ import Cropper from "react-easy-crop";
 import { X } from "lucide-react";
 import {
   useRef,
+  useEffect,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -14,6 +16,8 @@ interface Props {
   controller: PostMediaEditorController;
   disabled?: boolean;
   idPrefix?: string;
+  showVideoTrim?: boolean;
+  showVideoSound?: boolean;
   onReplaceImage?: () => void;
   replaceImageLabel?: string;
   onRemoveImage?: (index: number) => void;
@@ -164,10 +168,212 @@ function VideoTrimSelector({
   );
 }
 
+interface VideoCoverFrame {
+  time: number;
+  url: string;
+}
+
+function VideoCoverFrameSelector({
+  src,
+  duration,
+  selectedTime,
+  disabled,
+  onSelect,
+}: {
+  src: string;
+  duration: number;
+  selectedTime: number;
+  disabled: boolean;
+  onSelect: (time: number) => void;
+}) {
+  const [frames, setFrames] = useState<VideoCoverFrame[]>([]);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const dragHandle = useRef<"start" | "end" | null>(null);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+
+  useEffect(() => {
+    if (!duration) return;
+    const width = duration / 5;
+    const start = Math.max(0, Math.min(duration - width, selectedTime - width / 2));
+    setSelection({ start, end: start + width });
+  }, [src, duration]);
+
+  const timeAtPointer = (clientX: number) => {
+    const bounds = stripRef.current?.getBoundingClientRect();
+    if (!bounds?.width || !duration) return 0;
+    const progress = Math.min(1, Math.max(0, (clientX - bounds.left) / bounds.width));
+    return progress * duration;
+  };
+
+  const updateSelectionEdge = (edge: "start" | "end", time: number) => {
+    const minGap = Math.max(0.05, duration / 100);
+    const next = edge === "start"
+      ? { start: Math.min(Math.max(0, time), selection.end - minGap), end: selection.end }
+      : { start: selection.start, end: Math.max(Math.min(duration, time), selection.start + minGap) };
+    setSelection(next);
+    onSelect((next.start + next.end) / 2);
+  };
+
+  const startDraggingEdge = (edge: "start" | "end", event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    dragHandle.current = edge;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.crossOrigin = "anonymous";
+    video.src = src;
+
+    const loadFrames = async () => {
+      try {
+        if (video.readyState < 1) {
+          await new Promise<void>((resolve, reject) => {
+            video.addEventListener("loadedmetadata", () => resolve(), { once: true });
+            video.addEventListener("error", () => reject(new Error("Video frame preview unavailable")), { once: true });
+          });
+        }
+        if (video.readyState < 2) {
+          await new Promise<void>((resolve, reject) => {
+            video.addEventListener("loadeddata", () => resolve(), { once: true });
+            video.addEventListener("error", () => reject(new Error("Video frame preview unavailable")), { once: true });
+          });
+        }
+        const frameCount = 5;
+        const frameTimes = Array.from({ length: frameCount }, (_, index) =>
+          Math.min(Math.max(0, duration - 0.05), (duration * index) / (frameCount - 1))
+        );
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 240 / (video.videoWidth || 240));
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) return;
+
+        const captured: VideoCoverFrame[] = [];
+        for (const time of frameTimes) {
+          if (cancelled) return;
+          if (Math.abs(video.currentTime - time) > 0.01) {
+            await new Promise<void>((resolve, reject) => {
+              video.addEventListener("seeked", () => resolve(), { once: true });
+              video.addEventListener("error", () => reject(new Error("Video frame preview unavailable")), { once: true });
+              video.currentTime = time;
+            });
+          }
+          if (cancelled) return;
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          captured.push({ time, url: canvas.toDataURL("image/jpeg", 0.75) });
+          setFrames([...captured]);
+        }
+      } catch {
+        if (!cancelled) setFrames([]);
+      }
+    };
+
+    void loadFrames();
+    return () => {
+      cancelled = true;
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [src, duration]);
+
+  const selectedFrameIndex = frames.reduce(
+    (closest, frame, index) =>
+      Math.abs(frame.time - selectedTime) < Math.abs(frames[closest].time - selectedTime)
+        ? index
+        : closest,
+    0
+  );
+
+  if (!frames.length) return null;
+  return (
+    <div
+      ref={stripRef}
+      className={`video-cover-frame-strip${disabled ? " is-disabled" : ""}`}
+      role="group"
+      aria-label="Choose a cover frame by dragging the start or end cover handles."
+    >
+      {frames.map((frame, index) => (
+        <button
+          key={`${frame.time}-${index}`}
+          type="button"
+          className={`video-cover-frame${index === selectedFrameIndex ? " is-selected" : ""}`}
+          disabled={disabled}
+          aria-label={`Use frame at ${frame.time.toFixed(1)} seconds as the cover`}
+          aria-pressed={index === selectedFrameIndex}
+          onClick={() => {
+            const width = selection.end - selection.start;
+            const start = Math.max(0, Math.min(duration - width, frame.time - width / 2));
+            setSelection({ start, end: start + width });
+            onSelect(frame.time);
+          }}
+        >
+          <img src={frame.url} alt="" />
+        </button>
+      ))}
+      <div
+        className="video-cover-current-frame"
+        aria-hidden="true"
+        style={{
+          left: `${(Math.min(duration, Math.max(0, selectedTime)) / Math.max(duration, 0.01)) * 100}%`,
+          width: `${100 / frames.length}%`,
+        }}
+      />
+      <div
+        className="video-cover-selection-window"
+        style={{
+          left: `${(selection.start / Math.max(duration, 0.01)) * 100}%`,
+          width: `${((selection.end - selection.start) / Math.max(duration, 0.01)) * 100}%`,
+        }}
+      >
+        {(["start", "end"] as const).map((edge) => {
+          const value = edge === "start" ? selection.start : selection.end;
+          return (
+            <button
+              key={edge}
+              type="button"
+              className={`video-cover-selection-handle video-cover-selection-handle-${edge}`}
+              disabled={disabled || !duration}
+              role="slider"
+              aria-label={`Cover selection ${edge}`}
+              aria-valuemin={0}
+              aria-valuemax={duration}
+              aria-valuenow={value}
+              onPointerDown={(event) => startDraggingEdge(edge, event)}
+              onPointerMove={(event) => {
+                if (dragHandle.current !== edge) return;
+                updateSelectionEdge(edge, timeAtPointer(event.clientX));
+              }}
+              onPointerUp={(event) => {
+                dragHandle.current = null;
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+              }}
+              onPointerCancel={() => { dragHandle.current = null; }}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                updateSelectionEdge(edge, value + (event.key === "ArrowRight" ? 0.1 : -0.1));
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function PostMediaEditorView({
   controller,
   disabled = false,
   idPrefix = "post",
+  showVideoTrim = true,
+  showVideoSound = true,
   onReplaceImage,
   replaceImageLabel,
   onRemoveImage,
@@ -188,6 +394,7 @@ export function PostMediaEditorView({
     videoDuration,
     videoTrimStart,
     videoTrimEnd,
+    videoCoverTime,
     videoSoundEnabled,
     videoPreviewPoster,
     videoPreviewAspectRatio,
@@ -257,6 +464,16 @@ export function PostMediaEditorView({
                   />
                 </label>
               </div>
+              <VideoCoverFrameSelector
+                src={previewUrl}
+                duration={videoDuration}
+                selectedTime={videoCoverTime}
+                disabled={disabled || !videoDuration}
+                onSelect={(time) => {
+                  controller.useFrameAsCover();
+                  controller.setVideoCoverTimeValue(time);
+                }}
+              />
               {videoCoverFileUrl ? (
                 <div
                   className="video-cover-crop-stage"
@@ -290,6 +507,7 @@ export function PostMediaEditorView({
                 </div>
               ) : null}
             </section>
+            {showVideoTrim && (
             <section className="video-edit-control-section">
               <h3>Trim</h3>
               <VideoTrimSelector
@@ -307,6 +525,8 @@ export function PostMediaEditorView({
                 </p>
               )}
             </section>
+            )}
+            {showVideoSound && (
             <label className="video-sound-toggle">
               <span>Keep original audio</span>
               <input
@@ -318,6 +538,7 @@ export function PostMediaEditorView({
                 }
               />
             </label>
+            )}
           </aside>
         </div>
         {mediaError && (

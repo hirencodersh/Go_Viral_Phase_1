@@ -28,10 +28,10 @@ video {
 }
 
 .post-card-media-video > .post-card-video .video-player-native {
-  height: 98%;
+  height: 100%;
   max-height: none;
   aspect-ratio: auto;
-  object-fit: contain;
+  object-fit: cover;
 }
 
 .post-card-media-video > .post-card-video .video-player-cover img {
@@ -807,6 +807,57 @@ video {
   }
 }
 
+@media (max-width: 767px) {
+  .profile-post-mobile-info {
+    display: block;
+    padding: 10px 12px 14px;
+    background: #fff;
+  }
+
+  .profile-post-grid-card {
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid var(--color-border);
+    border-radius: 13px;
+    box-shadow: 0 3px 12px rgba(28, 54, 37, .06);
+  }
+
+  .profile-post-grid-card .profile-post-grid-item {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .profile-post-mobile-info .post-heat-action {
+    padding: 0;
+  }
+
+  .profile-post-mobile-info .post-heat-button {
+    padding: 7px 11px;
+    font-size: 11px;
+  }
+
+  .profile-post-mobile-info .post-card-date {
+    display: block;
+    margin-top: 8px;
+    color: var(--color-muted);
+    font-size: 11px;
+  }
+
+  .profile-post-mobile-caption {
+    margin: 10px 0 0;
+    color: var(--color-text);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .profile-post-mobile-caption strong {
+    margin-right: 4px;
+    color: #263b2d;
+  }
+}
+
 .post-card {
   width: 100%;
   max-width: 100%;
@@ -852,6 +903,21 @@ video {
   border-radius: 10px;
   overflow: hidden;
   background: #101510;
+}
+
+/* Video posts keep their own portrait or landscape ratio instead of filling
+   the fixed-height media box used by image posts. */
+.post-card-media.post-card-media-video {
+  height: auto;
+  min-height: 0;
+}
+
+.post-card-media.post-card-media-video > .post-card-video {
+  width: auto;
+  height: min(70dvh, 520px);
+  max-width: 100%;
+  max-height: min(70dvh, 520px);
+  aspect-ratio: var(--video-aspect, 16 / 9);
 }
 
 /* Editing and creation previews show the complete source inside a compact modal stage. */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { FollowButton } from "./FollowButton";
 import { profileService } from "../services/profileService";
@@ -17,6 +17,7 @@ interface Props {
 
 export function FollowListModal({ userId, currentUserId, mode, onClose, onFollowChanged }: Props) {
   useBodyScrollLock();
+  const location = useLocation();
   const [users, setUsers] = useState<ProfileUserRow[]>([]);
   const requestKey = `${mode}:${userId}`;
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
@@ -84,6 +85,7 @@ export function FollowListModal({ userId, currentUserId, mode, onClose, onFollow
                 <Link
                   className="follow-list-person"
                   to={item.id === currentUserId ? "/profile" : `/profile/${item.id}`}
+                  state={item.id === currentUserId ? undefined : { from: location.pathname }}
                   onClick={onClose}
                 >
                   {item.profilePhoto ? (

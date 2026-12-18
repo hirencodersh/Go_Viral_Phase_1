@@ -18,6 +18,8 @@ import type { Post } from "../../posts/posts.api";
 import { subscribePostUpdated } from "../../posts/postEvents";
 import { PostDetailModal } from "../../posts/components/PostDetailModal";
 import { PostMediaThumbnail } from "../../posts/components/PostMediaThumbnail";
+import { PostHeatButton } from "../../posts/components/PostHeatButton";
+import { PostTimestamp } from "../../posts/components/PostTimestamp";
 import { CreatePostModal } from "../../posts/components/CreatePostModal";
 import { MainHeader } from "../../dashboard/MainHeader";
 import { MainSidebar } from "../../dashboard/MainSidebar";
@@ -169,7 +171,7 @@ export function ProfilePage() {
     }
   };
 
-  const handleProfilePostUpdated = (updatedPost: Post) => {
+  const handleProfilePostUpdated = (updatedPost: Post, openDetails = true) => {
     const previousPost = profilePosts.find((post) => post.id === updatedPost.id);
     const heatDelta = previousPost
       ? updatedPost.engagementCredits - previousPost.engagementCredits
@@ -177,7 +179,7 @@ export function ProfilePage() {
     setProfilePosts((current) =>
       current.map((post) => post.id === updatedPost.id ? updatedPost : post)
     );
-    setSelectedPost(updatedPost);
+    if (openDetails) setSelectedPost(updatedPost);
 
     if (heatDelta !== 0) {
       setOwnStats((current) =>
@@ -411,28 +413,47 @@ export function ProfilePage() {
             ) : (
               <div className="profile-post-grid">
                 {profilePosts.map((post) => (
-                  <button
-                    type="button"
-                    className="profile-post-grid-item"
-                    key={post.id}
-                    onClick={() => setSelectedPost(post)}
-                    aria-label={
-                      post.mediaType === "video"
-                        ? "Open video post details"
-                        : "Open image post details"
-                    }
-                  >
-                    <PostMediaThumbnail
-                      key={`${post.id}:${post.profileGridUrl || post.posterUrl || post.mediaUrl}`}
-                      post={post}
-                    />
-                  </button>
+                  <article className="profile-post-grid-card" key={post.id}>
+                    <button
+                      type="button"
+                      className="profile-post-grid-item"
+                      onClick={() => setSelectedPost(post)}
+                      aria-label={
+                        post.mediaType === "video"
+                          ? "Open video post details"
+                          : "Open image post details"
+                      }
+                    >
+                      <PostMediaThumbnail
+                        key={`${post.id}:${post.profileGridUrl || post.posterUrl || post.mediaUrl}`}
+                        post={post}
+                      />
+                    </button>
+                    <div className="profile-post-mobile-info">
+                      <div className="profile-post-mobile-meta-row">
+                        <PostHeatButton
+                          post={post}
+                          onUpdated={(updatedPost) => handleProfilePostUpdated(updatedPost, false)}
+                        />
+                      </div>
+                      {(post.caption || post.hashtags?.length > 0) && (
+                        <p className="profile-post-mobile-caption">
+                          <strong>{post.author.fullName}</strong>
+                          {post.caption ? ` ${post.caption}` : ""}
+                          {post.hashtags?.length > 0
+                            ? ` ${post.hashtags.map((tag) => `#${tag}`).join(" ")}`
+                            : ""}
+                        </p>
+                      )}
+                      <PostTimestamp createdAt={post.createdAt} />
+                    </div>
+                  </article>
                 ))}
               </div>
             )}
           </section>
         )}
-        {profile && (
+        {profile && !profile.roles.includes("creator") && (
           <AccountTypeSelector roles={profile.roles} busy={roleBusy} onSave={saveRoles} />
         )}
         {followList && (profile || publicProfile) && (

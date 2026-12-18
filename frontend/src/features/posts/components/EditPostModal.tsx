@@ -287,7 +287,7 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
       if (editor.videoDirty) {
         if (!videoEdit) {
           throw new EditSubmissionError(
-            "Wait for the video preview to finish loading before changing its trim or sound."
+            "Wait for the video preview to finish loading before changing its cover."
           );
         }
         payload.videoEdit = videoEdit;
@@ -433,9 +433,8 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
           <div className="edit-media-mode-row">
             {mode === "edit" ? (
               <p className="edit-inplace-hint">
-                Adjust the crop, trim range, cover frame, audio, or caption of
-                this post. Only this post is updated — nothing needs to be
-                re-uploaded.
+                Change this post&rsquo;s cover image or caption. The video itself
+                does not need to be re-uploaded.
               </p>
             ) : (
               <p className="edit-inplace-hint">
@@ -523,6 +522,8 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
               controller={editor}
               disabled={isSaving}
               idPrefix={mode === "edit" ? "edit-post" : "edit-replacement"}
+              showVideoTrim={mode !== "edit"}
+              showVideoSound={mode !== "edit"}
             />
           ) : null}
 

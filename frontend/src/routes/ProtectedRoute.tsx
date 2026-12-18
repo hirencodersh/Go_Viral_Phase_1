@@ -1,8 +1,9 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../features/auth/hooks/useAuth";
 
 export function ProtectedRoute() {
   const { user, isLoading, ageRestricted, initializationError, retrySessionCheck } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return <div className="route-loading">Checking your session…</div>;
@@ -21,7 +22,7 @@ export function ProtectedRoute() {
     );
   }
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   return <Outlet />;
