@@ -605,20 +605,6 @@ export function PostMediaEditorView({
             />
           </div>
         </div>
-        <label className="post-crop-zoom">
-          Zoom{" "}
-          <input
-            type="range"
-            min={1}
-            max={3}
-            step={0.01}
-            value={activeCropZoom}
-            disabled={disabled || imagePreviewMode === "profile-grid"}
-            onChange={(event) =>
-              controller.setCropZoomValue(Number(event.target.value))
-            }
-          />
-        </label>
         {isMultiImage && (
           <>
             <p className="multi-image-selection-summary" role="status">

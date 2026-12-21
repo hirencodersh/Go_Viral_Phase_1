@@ -113,17 +113,10 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
             <VideoPlayer
               key={`${post.mediaUrl}:${post.posterUrl ?? ""}`}
               src={post.mediaUrl}
-              poster={post.posterUrl}
+              poster={post.posterUrl || post.profileGridUrl}
               aspectRatio={post.aspectRatio}
+              fixedAspectRatio={3 / 4}
               className="post-detail-video-player"
-              trimStart={post.videoTrimStart}
-              trimEnd={post.videoTrimEnd}
-              trimSource={
-                post.status === "processing" ||
-                (post.processingStatus !== undefined &&
-                  post.processingStatus !== "READY")
-              }
-              trimFailed={post.processingStatus === "FAILED"}
             />
           ) : (
             <PostImageCarousel post={post} />

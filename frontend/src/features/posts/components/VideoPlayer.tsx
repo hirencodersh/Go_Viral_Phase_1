@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Maximize, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import { getVideoPosterUrl } from "../postMedia";
 
 interface Props {
@@ -11,6 +11,7 @@ interface Props {
   fluid?: boolean;
   keepControlsVisible?: boolean;
   aspectRatio?: number;
+  fixedAspectRatio?: number;
   trimStart?: number;
   trimEnd?: number;
   trimSource?: boolean;
@@ -32,18 +33,22 @@ export function VideoPlayer({
   className,
   paused = false,
   aspectRatio: savedAspectRatio,
+  fixedAspectRatio,
   trimStart = 0,
   trimEnd = 0,
   trimSource = false,
   trimFailed = false,
 }: Props) {
+  const playerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
   const [measuredAspect, setMeasuredAspect] = useState<{ src: string; ratio: number } | null>(null);
   const [hasError, setHasError] = useState(false);
   const [startedSrc, setStartedSrc] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackTime, setPlaybackTime] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState(0);
   // Use the same clip controls for the source and processed exports. The
   // source needs absolute trim times; the processed export starts at zero.
   const useTrimControls = trimEnd > trimStart;
@@ -54,14 +59,22 @@ export function VideoPlayer({
       : trimEnd - trimStart
     : 0;
   const fallbackAspect = savedAspectRatio && Number.isFinite(savedAspectRatio) ? savedAspectRatio : 16 / 9;
-  const aspectRatio = measuredAspect?.src === src ? measuredAspect.ratio : fallbackAspect;
+  const sourceAspectRatio = measuredAspect?.src === src ? measuredAspect.ratio : fallbackAspect;
+  const aspectRatio = fixedAspectRatio ?? sourceAspectRatio;
   const resolvedPoster = poster ?? getVideoPosterUrl(src);
   const resolvedType = getSourceType(src, sourceType);
-  const wrapperStyle = { "--video-aspect": aspectRatio } as CSSProperties;
+  const wrapperStyle = {
+    "--video-aspect": aspectRatio,
+    "--video-source-aspect": sourceAspectRatio,
+  } as CSSProperties;
   const clipDuration = useTrimControls ? Math.max(0, clipEnd - clipStart) : 0;
   const clipProgress = useTrimControls
     ? Math.min(clipDuration, Math.max(0, playbackTime - clipStart))
     : 0;
+  const controlDuration = useTrimControls ? clipDuration : mediaDuration;
+  const controlProgress = useTrimControls
+    ? clipProgress
+    : Math.min(mediaDuration, Math.max(0, playbackTime));
 
   const formatTime = (time: number) => {
     if (time < 60) return `${time.toFixed(1)}s`;
@@ -72,6 +85,24 @@ export function VideoPlayer({
   useEffect(() => {
     if (paused) videoRef.current?.pause();
   }, [paused]);
+
+  useEffect(() => {
+    if (!fallbackFullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFallbackFullscreen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [fallbackFullscreen]);
+
+  const enterFullscreen = () => {
+    const player = playerRef.current;
+    if (player?.requestFullscreen) {
+      void player.requestFullscreen().catch(() => setFallbackFullscreen(true));
+    } else {
+      setFallbackFullscreen(true);
+    }
+  };
 
   useEffect(() => {
     const video = videoRef.current;
@@ -91,6 +122,9 @@ export function VideoPlayer({
 
   const updateAspectRatio = () => {
     const video = videoRef.current;
+    if (video && Number.isFinite(video.duration) && video.duration > 0) {
+      setMediaDuration(video.duration);
+    }
     if (video && video.videoWidth > 0 && video.videoHeight > 0) {
       setMeasuredAspect({ src, ratio: video.videoWidth / video.videoHeight });
     }
@@ -122,12 +156,21 @@ export function VideoPlayer({
   };
 
   return (
-    <div className={`video-player${className ? ` ${className}` : ""}`} style={wrapperStyle}>
+    <div
+      ref={playerRef}
+      className={`video-player${className ? ` ${className}` : ""}${fallbackFullscreen ? " video-player-fallback-fullscreen" : ""}`}
+      style={wrapperStyle}
+    >
+      <div
+        className="video-player-fullscreen-backdrop"
+        aria-hidden="true"
+        style={{ backgroundImage: resolvedPoster ? `url("${resolvedPoster}")` : undefined }}
+      />
       <video
         ref={videoRef}
         className="video-player-native"
         poster={resolvedPoster}
-        controls={!useTrimControls && !trimFailed}
+        controls={false}
         playsInline
         preload="metadata"
         onLoadedMetadata={updateAspectRatio}
@@ -142,19 +185,20 @@ export function VideoPlayer({
         onPause={() => setIsPlaying(false)}
         onSeeking={handleSeeking}
         onTimeUpdate={handleTimeUpdate}
+        onDurationChange={updateAspectRatio}
         onCanPlay={() => setHasError(false)}
         onError={() => setHasError(true)}
         aria-label="Video player with original audio"
         onTimeUpdateCapture={() => {
-          if (videoRef.current && useTrimControls) {
+          if (videoRef.current) {
             setPlaybackTime(videoRef.current.currentTime);
           }
         }}
       >
         <source src={src} type={resolvedType} />
       </video>
-      {useTrimControls && (
-        <div className="video-player-trim-controls" aria-label="Trimmed video controls">
+      {!trimFailed && (
+        <div className="video-player-trim-controls" aria-label="Video playback controls">
           <button
             type="button"
             aria-label={isPlaying ? "Pause video" : "Play video"}
@@ -167,21 +211,24 @@ export function VideoPlayer({
           >
             {isPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" fill="currentColor" />}
           </button>
-          <span className="video-player-trim-time">{formatTime(clipProgress)}</span>
+          <span className="video-player-trim-time">
+            {formatTime(controlProgress)}
+          </span>
           <input
             type="range"
             min={0}
-            max={clipDuration || 0.01}
+            max={controlDuration || 0.01}
             step={0.01}
-            value={clipProgress}
-            aria-label="Seek within selected video segment"
+            value={controlProgress}
+            disabled={controlDuration <= 0}
+            aria-label={useTrimControls ? "Seek within selected video segment" : "Seek video"}
             onChange={(event) => {
-              const nextTime = clipStart + Number(event.target.value);
+              const nextTime = (useTrimControls ? clipStart : 0) + Number(event.target.value);
               if (videoRef.current) videoRef.current.currentTime = nextTime;
               setPlaybackTime(nextTime);
             }}
           />
-          <span className="video-player-trim-time">{formatTime(clipDuration)}</span>
+          <span className="video-player-trim-time">{formatTime(controlDuration)}</span>
           <button
             type="button"
             aria-label={isMuted ? "Unmute video" : "Mute video"}
@@ -194,17 +241,21 @@ export function VideoPlayer({
           >
             {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
           </button>
-          <button
-            type="button"
-            aria-label="View video fullscreen"
-            onClick={() => {
-              const video = videoRef.current;
-              if (video?.requestFullscreen) void video.requestFullscreen();
-            }}
-          >
+          <button type="button" aria-label="View video fullscreen" onClick={enterFullscreen}>
             <Maximize aria-hidden="true" />
           </button>
         </div>
+      )}
+      {fallbackFullscreen && (
+        <button
+          className="video-player-fullscreen-exit"
+          type="button"
+          aria-label="Exit fullscreen"
+          title="Exit fullscreen"
+          onClick={() => setFallbackFullscreen(false)}
+        >
+          <X aria-hidden="true" />
+        </button>
       )}
       {trimFailed && (
         <div className="video-player-status video-player-error" role="status">

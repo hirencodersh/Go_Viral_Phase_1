@@ -295,9 +295,9 @@ video {
   }
 
   .dashboard-sidebar {
-    position: static;
-    top: auto;
-    z-index: auto;
+    position: sticky;
+    top: 116px;
+    z-index: 4;
     max-height: none;
     overflow-y: visible;
     min-height: 0;

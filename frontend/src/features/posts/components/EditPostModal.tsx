@@ -277,6 +277,11 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
         }
         payload.mediaCrops = instructions;
       } else {
+        if (!instructions[0]) {
+          throw new EditSubmissionError(
+            "Wait for the photo crop preview to finish loading."
+          );
+        }
         payload.crop = instructions[0] ?? null;
       }
       return payload;
@@ -433,8 +438,9 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
           <div className="edit-media-mode-row">
             {mode === "edit" ? (
               <p className="edit-inplace-hint">
-                Change this post&rsquo;s cover image or caption. The video itself
-                does not need to be re-uploaded.
+                {post.mediaType === "image"
+                  ? "Adjust this photo's framing or update the caption. Choose a frame, then drag or zoom the existing photo to fit."
+                  : "Change this post's cover or caption. The video itself does not need to be re-uploaded."}
               </p>
             ) : (
               <p className="edit-inplace-hint">

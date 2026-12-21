@@ -113,14 +113,6 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             className="post-card-video"
             fluid={false}
             paused={detailOpen}
-            trimStart={post.videoTrimStart}
-            trimEnd={post.videoTrimEnd}
-            trimSource={
-              post.status === "processing" ||
-              (post.processingStatus !== undefined &&
-                post.processingStatus !== "READY")
-            }
-            trimFailed={post.processingStatus === "FAILED"}
           />
         ) : (
           <PostImageCarousel post={post} onOpen={() => setDetailOpen(true)} />

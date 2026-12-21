@@ -10,11 +10,21 @@ interface Props {
 export function PostImageCarousel({ post, onOpen }: Props) {
   const items = post.mediaItems?.length
     ? post.mediaItems
-    : [{ mediaUrl: post.mediaUrl, aspectRatio: post.aspectRatio }];
+    : [{
+        mediaUrl: post.mediaUrl,
+        profileGridUrl: post.profileGridUrl,
+        aspectRatio: post.aspectRatio,
+      }];
   const [activeIndex, setActiveIndex] = useState(0);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const didSwipe = useRef(false);
   const activeItem = items[activeIndex] ?? items[0];
+  const activeImageUrl =
+    activeIndex === 0
+      ? onOpen
+        ? activeItem.mediaUrl
+        : activeItem.profileGridUrl || post.profileGridUrl || activeItem.mediaUrl
+      : activeItem.mediaUrl;
 
   const move = (direction: -1 | 1) => {
     setActiveIndex((current) => Math.max(0, Math.min(items.length - 1, current + direction)));
@@ -58,7 +68,7 @@ export function PostImageCarousel({ post, onOpen }: Props) {
           aria-label={`Open image ${activeIndex + 1} of ${items.length}`}
         >
           <img
-            src={activeItem.mediaUrl}
+            src={activeImageUrl}
             alt={post.caption || `Post image ${activeIndex + 1}`}
             loading="lazy"
             style={{ aspectRatio: activeItem.aspectRatio || undefined, objectFit: 'contain', objectPosition: 'center' }}
@@ -67,7 +77,7 @@ export function PostImageCarousel({ post, onOpen }: Props) {
       ) : (
         <div className="post-carousel-detail-image">
           <img
-            src={activeItem.mediaUrl}
+            src={activeImageUrl}
             alt={post.caption || `Post image ${activeIndex + 1}`}
             loading="lazy"
             style={{ aspectRatio: activeItem.aspectRatio || undefined, objectFit: 'contain', objectPosition: 'center' }}
