@@ -5,7 +5,6 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { useEffect } from "react";
 import { AuthProvider } from "./features/auth/AuthContext";
 import { ForgotPasswordPage } from "./features/auth/pages/ForgotPasswordPage";
 import { LoginPage } from "./features/auth/pages/LoginPage";
@@ -21,36 +20,6 @@ import { ProtectedRoute } from "./routes/ProtectedRoute";
 import NotFoundPage from "./pages/NotFoundPage";
 import { ToastViewport } from "./components/ui/ToastViewport";
 import { FollowStateProvider } from "./features/profile/FollowStateContext";
-
-const LAST_PROFILE_ROUTE_KEY = "socially:last-profile-route";
-
-function RememberProfileRoute() {
-  const { pathname } = useLocation();
-
-  useEffect(() => {
-    if (!/^\/profile(?:\/[^/]+)?$/.test(pathname)) return;
-    try {
-      window.sessionStorage.setItem(LAST_PROFILE_ROUTE_KEY, pathname);
-    } catch {
-      // The profile route itself still works when storage is unavailable.
-    }
-  }, [pathname]);
-
-  return null;
-}
-
-function HomeRedirect() {
-  let destination = "/dashboard";
-  try {
-    const previousProfileRoute = window.sessionStorage.getItem(LAST_PROFILE_ROUTE_KEY);
-    if (previousProfileRoute && /^\/profile(?:\/[^/]+)?$/.test(previousProfileRoute)) {
-      destination = previousProfileRoute;
-    }
-  } catch {
-    // Fall back to the dashboard when session storage is unavailable.
-  }
-  return <Navigate to={destination} replace />;
-}
 
 function IndexPageRedirect() {
   const location = useLocation();
@@ -75,7 +44,6 @@ function IndexPageRedirect() {
 function App() {
   return (
     <BrowserRouter>
-      <RememberProfileRoute />
       <ToastViewport />
       <AuthProvider>
         <FollowStateProvider>
@@ -96,7 +64,7 @@ function App() {
               <Route path="/profile/:userId" element={<ProfilePage />} />
             </Route>
             <Route path="/index.html" element={<IndexPageRedirect />} />
-            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </FollowStateProvider>
