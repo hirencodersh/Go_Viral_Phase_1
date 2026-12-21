@@ -971,8 +971,8 @@ video {
   }
 
   .post-detail-media.post-detail-media-video {
-    height: min(70dvh, 520px);
-    min-height: min(70dvh, 520px);
+    height: auto;
+    min-height: 0;
     max-height: min(70dvh, 520px);
     padding: 12px;
     overflow: hidden;
@@ -992,9 +992,10 @@ video {
 
   .post-detail-media.post-detail-media-video > .post-detail-video-player {
     width: 100%;
-    height: 100%;
+    height: auto;
     max-width: 100%;
-    max-height: min(70dvh, 520px);
+    max-height: min(66dvh, 496px);
+    aspect-ratio: 3 / 4;
   }
 
   .create-post-preview,
