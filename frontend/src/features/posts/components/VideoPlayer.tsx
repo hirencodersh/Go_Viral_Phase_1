@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Maximize, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { Minimize, Maximize, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import { getVideoPosterUrl } from "../postMedia";
 
 interface Props {
@@ -42,6 +42,7 @@ export function VideoPlayer({
   const playerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [measuredAspect, setMeasuredAspect] = useState<{ src: string; ratio: number } | null>(null);
   const [hasError, setHasError] = useState(false);
   const [startedSrc, setStartedSrc] = useState<string | null>(null);
@@ -87,6 +88,15 @@ export function VideoPlayer({
   }, [paused]);
 
   useEffect(() => {
+    const syncFullscreen = () => {
+      setNativeFullscreen(document.fullscreenElement === playerRef.current);
+      setFallbackFullscreen(false);
+    };
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  useEffect(() => {
     if (!fallbackFullscreen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setFallbackFullscreen(false);
@@ -97,6 +107,14 @@ export function VideoPlayer({
 
   const enterFullscreen = () => {
     const player = playerRef.current;
+    if (document.fullscreenElement === player) {
+      void document.exitFullscreen();
+      return;
+    }
+    if (fallbackFullscreen) {
+      setFallbackFullscreen(false);
+      return;
+    }
     if (player?.requestFullscreen) {
       void player.requestFullscreen().catch(() => setFallbackFullscreen(true));
     } else {
@@ -161,11 +179,6 @@ export function VideoPlayer({
       className={`video-player${className ? ` ${className}` : ""}${fallbackFullscreen ? " video-player-fallback-fullscreen" : ""}`}
       style={wrapperStyle}
     >
-      <div
-        className="video-player-fullscreen-backdrop"
-        aria-hidden="true"
-        style={{ backgroundImage: resolvedPoster ? `url("${resolvedPoster}")` : undefined }}
-      />
       <video
         ref={videoRef}
         className="video-player-native"
@@ -241,8 +254,8 @@ export function VideoPlayer({
           >
             {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
           </button>
-          <button type="button" aria-label="View video fullscreen" onClick={enterFullscreen}>
-            <Maximize aria-hidden="true" />
+          <button type="button" aria-label={nativeFullscreen || fallbackFullscreen ? "Exit fullscreen" : "View video fullscreen"} onClick={enterFullscreen}>
+            {nativeFullscreen || fallbackFullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
           </button>
         </div>
       )}
