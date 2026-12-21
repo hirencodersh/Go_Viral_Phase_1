@@ -76,6 +76,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
   const editor = usePostMediaEditor(items, mediaRevision);
   const mediaKind = editor.mediaKind;
   const isMultiImage = editor.isMultiImage;
+  const imagePreviewMode = editor.imagePreviewMode;
   const mediaError = selectionError || editor.mediaError;
 
   const detectedHashtags = Array.from(
@@ -263,7 +264,10 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
       !videoValidationError &&
       !(editor.videoCoverFile && !editor.videoCoverCropArea));
   const singleImageReady =
-    mediaKind !== "image" || mediaFiles.length !== 1 || Boolean(cropInstructions[0]);
+    mediaKind !== "image" ||
+    mediaFiles.length !== 1 ||
+    imagePreviewMode === "profile-grid" ||
+    Boolean(cropInstructions[0]);
   const canSubmit =
     !isSubmitting &&
     mediaFiles.length > 0 &&
@@ -281,6 +285,7 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
         videoValidationError ||
         (mediaKind === "image" &&
         mediaFiles.length === 1 &&
+        imagePreviewMode !== "profile-grid" &&
         !cropInstructions[0]
           ? "Wait for the photo crop preview to finish loading."
           : null)

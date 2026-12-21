@@ -65,8 +65,8 @@ export const floorVideoTime = (value: number): number =>
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
-const defaultImageCropState = (): ImageCropState => ({
-  aspect: 4 / 5,
+const defaultImageCropState = (aspect = 4 / 5): ImageCropState => ({
+  aspect,
   position: { x: 0, y: 0 },
   zoom: 1,
   area: null,
@@ -200,6 +200,9 @@ export function usePostMediaEditor(
       cropStateFromInstruction(item.kind === "image" ? item.crop : null)
     )
   );
+  const [profileGridCropStates, setProfileGridCropStates] = useState<ImageCropState[]>(
+    () => items.map(() => defaultImageCropState(VIDEO_COVER_ASPECT_RATIO))
+  );
   const [imagePreviewMode, setImagePreviewMode] =
     useState<ImagePreviewMode>("feed");
   const [mediaError, setMediaError] = useState<string | null>(null);
@@ -254,6 +257,7 @@ export function usePostMediaEditor(
         cropStateFromInstruction(item.kind === "image" ? item.crop : null)
       )
     );
+    setProfileGridCropStates(items.map(() => defaultImageCropState(VIDEO_COVER_ASPECT_RATIO)));
     setImagePreviewMode("feed");
     setMediaError(null);
     setVideoPreviewError(false);
@@ -284,6 +288,9 @@ export function usePostMediaEditor(
           current[index] ??
           cropStateFromInstruction(item.kind === "image" ? item.crop : null)
       )
+    );
+    setProfileGridCropStates((current) =>
+      items.map((_, index) => current[index] ?? defaultImageCropState(VIDEO_COVER_ASPECT_RATIO))
     );
     if (items.length === 0) setActiveMediaIndex(0);
     else if (activeMediaIndex >= items.length) {
@@ -556,6 +563,16 @@ export function usePostMediaEditor(
     );
   };
 
+  const updateActiveProfileGridCrop = (
+    updater: (current: ImageCropState) => ImageCropState
+  ) => {
+    setProfileGridCropStates((current) =>
+      current.map((crop, index) =>
+        index === activeMediaIndex ? updater(crop) : crop
+      )
+    );
+  };
+
   const changeCropAspect = (aspect: number) => {
     updateActiveCrop((crop) => ({
       ...crop,
@@ -601,18 +618,20 @@ export function usePostMediaEditor(
   };
 
   const handleCropComplete = (area: Area) => {
-    if (imagePreviewMode !== "feed") return;
-    updateActiveCrop((crop) => {
+    const updateCrop = imagePreviewMode === "profile-grid"
+      ? updateActiveProfileGridCrop
+      : updateActiveCrop;
+    updateCrop((crop) => {
       if (!crop.dirty && crop.initialArea) return crop;
-      return { ...crop, area };
+      return { ...crop, area, dirty: true };
     });
   };
 
   const getCropInstructions = (): Array<CropInstruction | null> =>
-    cropStates.map((crop) =>
+    (imagePreviewMode === "profile-grid" ? profileGridCropStates : cropStates).map((crop) =>
       crop.area ? toCropInstruction(crop.area, crop.aspect) : null
     );
-  const hasCropChanges = cropStates.some((crop) => crop.dirty);
+  const hasCropChanges = [...cropStates, ...profileGridCropStates].some((crop) => crop.dirty);
 
   const seekVideoPreview = (time: number, pause = true) => {
     const video = videoElementRef.current;
@@ -825,6 +844,7 @@ export function usePostMediaEditor(
 
     cropStates,
     activeCropState,
+    activeProfileGridCropArea: profileGridCropStates[activeMediaIndex]?.area ?? null,
     activeCropAspect: activeCropState.aspect,
     activeCropPosition: activeCropState.position,
     activeCropZoom: activeCropState.zoom,

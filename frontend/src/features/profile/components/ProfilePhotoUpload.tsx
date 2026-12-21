@@ -63,8 +63,8 @@ function cropImageToFile(
         CROP_FRAME_SIZE / dimensions.height
       );
       const sourceCropSize = CROP_FRAME_SIZE / (baseScale * zoom);
-      const sourceCenterX = dimensions.width / 2 - offset.x / (baseScale * zoom);
-      const sourceCenterY = dimensions.height / 2 - offset.y / (baseScale * zoom);
+      const sourceCenterX = dimensions.width / 2 + offset.x / baseScale;
+      const sourceCenterY = dimensions.height / 2 + offset.y / baseScale;
       const sourceX = Math.max(
         0,
         Math.min(dimensions.width - sourceCropSize, sourceCenterX - sourceCropSize / 2)
@@ -178,14 +178,9 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const start = dragStart.current;
     if (!start || start.pointerId !== event.pointerId || !imageDimensions) return;
-    const baseScale = Math.max(
-      CROP_FRAME_SIZE / imageDimensions.width,
-      CROP_FRAME_SIZE / imageDimensions.height
-    );
-    const renderedWidth = imageDimensions.width * baseScale * zoom;
-    const renderedHeight = imageDimensions.height * baseScale * zoom;
-    const maxOffsetX = Math.max(0, (renderedWidth - CROP_FRAME_SIZE) / 2);
-    const maxOffsetY = Math.max(0, (renderedHeight - CROP_FRAME_SIZE) / 2);
+    const cropSize = CROP_FRAME_SIZE / zoom;
+    const maxOffsetX = (CROP_FRAME_SIZE - cropSize) / 2;
+    const maxOffsetY = (CROP_FRAME_SIZE - cropSize) / 2;
     setOffset({
       x: Math.max(-maxOffsetX, Math.min(maxOffsetX, start.offsetX + event.clientX - start.x)),
       y: Math.max(-maxOffsetY, Math.min(maxOffsetY, start.offsetY + event.clientY - start.y)),
@@ -199,18 +194,9 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
   const handleZoomChange = (nextZoom: number) => {
     setZoom(nextZoom);
     if (!imageDimensions) return;
-    const baseScale = Math.max(
-      CROP_FRAME_SIZE / imageDimensions.width,
-      CROP_FRAME_SIZE / imageDimensions.height
-    );
-    const maxOffsetX = Math.max(
-      0,
-      (imageDimensions.width * baseScale * nextZoom - CROP_FRAME_SIZE) / 2
-    );
-    const maxOffsetY = Math.max(
-      0,
-      (imageDimensions.height * baseScale * nextZoom - CROP_FRAME_SIZE) / 2
-    );
+    const cropSize = CROP_FRAME_SIZE / nextZoom;
+    const maxOffsetX = (CROP_FRAME_SIZE - cropSize) / 2;
+    const maxOffsetY = (CROP_FRAME_SIZE - cropSize) / 2;
     setOffset((current) => ({
       x: Math.max(-maxOffsetX, Math.min(maxOffsetX, current.x)),
       y: Math.max(-maxOffsetY, Math.min(maxOffsetY, current.y)),
@@ -280,14 +266,14 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
                 <h2 id="profile-photo-crop-title">Adjust photo</h2>
               </div>
             </header>
-            <p className="profile-photo-crop-help">Drag to reposition and use the slider to zoom. Your photo will be cropped to a circle.</p>
+            <p className="profile-photo-crop-help">Drag the circular crop selection to reposition it and adjust Crop size. The photo stays fixed.</p>
             <div
               className="profile-photo-crop-stage"
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              aria-label="Drag photo to adjust the circular crop"
+              aria-label="Drag the circular crop selection to reposition it"
             >
               {imageDimensions && (
                 <img
@@ -300,10 +286,10 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
                     height: event.currentTarget.naturalHeight,
                   })}
                   style={{
-                    width: imageDimensions.width * baseScale * zoom,
-                    height: imageDimensions.height * baseScale * zoom,
-                    left: `calc(50% + ${offset.x}px)`,
-                    top: `calc(50% + ${offset.y}px)`,
+                    width: imageDimensions.width * baseScale,
+                    height: imageDimensions.height * baseScale,
+                    left: "50%",
+                    top: "50%",
                   }}
                 />
               )}
@@ -319,10 +305,19 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
                   onError={() => setFileError("Could not load the selected photo.")}
                 />
               )}
-              <span className="profile-photo-crop-outline" aria-hidden="true" />
+              <span
+                className="profile-photo-crop-outline"
+                aria-hidden="true"
+                style={{
+                  width: `${100 / zoom}%`,
+                  height: `${100 / zoom}%`,
+                  left: `calc(50% + ${offset.x}px)`,
+                  top: `calc(50% + ${offset.y}px)`,
+                }}
+              />
             </div>
             <label className="profile-photo-zoom-control">
-              <span>Zoom</span>
+              <span>Crop size</span>
               <input
                 type="range"
                 min={MIN_ZOOM}
@@ -331,7 +326,7 @@ export function ProfilePhotoUpload({ profilePhoto, username, busy, onUpload }: P
                 value={zoom}
                 onChange={(event) => handleZoomChange(Number(event.target.value))}
                 disabled={busy || !imageDimensions}
-                aria-label="Zoom profile photo"
+                aria-label="Adjust profile photo crop size"
               />
             </label>
             {fileError && <span className="field-error" role="alert">{fileError}</span>}

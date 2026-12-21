@@ -1,4 +1,4 @@
-import Cropper from "react-easy-crop";
+import { FixedImageCropper } from "./FixedImageCropper";
 import { X } from "lucide-react";
 import {
   useRef,
@@ -377,9 +377,8 @@ export function PostMediaEditorView({
     previewUrl,
     mediaError,
     activeCropAspect,
-    activeCropPosition,
-    activeCropZoom,
-    activeInitialCropArea,
+    activeCropState,
+    activeProfileGridCropArea,
     imagePreviewMode,
     videoElementRef,
     videoDuration,
@@ -391,8 +390,6 @@ export function PostMediaEditorView({
     videoPreviewError,
     coverPreviewUrl,
     videoCoverFileUrl,
-    videoCoverCropPosition,
-    videoCoverCropZoom,
     customCoverUrl,
     hasExistingCustomCover,
     removeCustomCover,
@@ -474,25 +471,12 @@ export function PostMediaEditorView({
               {videoCoverFileUrl ? (
                 <div
                   className="video-cover-crop-stage"
-                  style={{ aspectRatio: String(VIDEO_COVER_ASPECT_RATIO) }}
                 >
-                  <Cropper
+                  <FixedImageCropper
                     image={videoCoverFileUrl}
-                    crop={videoCoverCropPosition}
-                    zoom={videoCoverCropZoom}
                     aspect={VIDEO_COVER_ASPECT_RATIO}
-                    onCropChange={(position) => {
-                      controller.setVideoCoverCropPosition(position);
-                      controller.setVideoCoverCropArea(null);
-                    }}
-                    onZoomChange={(zoom) => {
-                      controller.setVideoCoverCropZoom(zoom);
-                      controller.setVideoCoverCropArea(null);
-                    }}
-                    onCropComplete={(_, area) =>
-                      controller.setVideoCoverCropArea(area)
-                    }
-                    restrictPosition
+                    disabled={disabled}
+                    onCropComplete={(area) => controller.setVideoCoverCropArea(area)}
                   />
                 </div>
               ) : hasExistingCustomCover && customCoverUrl && !removeCustomCover ? (
@@ -576,32 +560,22 @@ export function PostMediaEditorView({
           <div
             className={`post-crop-stage${
               imagePreviewMode === "profile-grid"
-                ? " post-crop-stage-grid post-crop-stage-preview-only"
+                ? " post-crop-stage-grid"
                 : ""
             }`}
-            style={{
-              aspectRatio:
-                imagePreviewMode === "profile-grid"
-                  ? "3 / 4"
-                  : `${activeCropAspect}`,
-            }}
             aria-label={
               imagePreviewMode === "profile-grid"
                 ? "3 by 4 profile grid crop"
                 : "Feed image crop"
             }
           >
-            <Cropper
+            <FixedImageCropper
+              key={`${activeMediaIndex}:${imagePreviewMode}`}
               image={previewUrl}
-              crop={activeCropPosition}
-              zoom={activeCropZoom}
+              initialArea={imagePreviewMode === "profile-grid" ? activeProfileGridCropArea : activeCropState.area}
               aspect={imagePreviewMode === "profile-grid" ? 3 / 4 : activeCropAspect}
-              initialCroppedAreaPixels={activeInitialCropArea}
-              onCropChange={controller.setCropPosition}
-              onZoomChange={controller.setCropZoom}
-              onCropComplete={(_, area) => controller.handleCropComplete(area)}
-              onInteractionStart={controller.markCropInteraction}
-              restrictPosition
+              disabled={disabled}
+              onCropComplete={(area) => controller.handleCropComplete(area)}
             />
           </div>
         </div>
@@ -710,8 +684,8 @@ export function PostMediaEditorView({
         )}
         <p className="create-post-help">
           {imagePreviewMode === "profile-grid"
-            ? "Profile grid previews how this photo is cropped at 3:4. Switch to Feed to adjust the crop."
-            : "Switch to Profile grid to preview the 3:4 thumbnail; profile thumbnails use the feed crop area."}
+            ? "Drag and resize the 3:4 selection to choose the profile grid thumbnail. The Feed crop is saved separately."
+            : "Drag and resize the selection to choose the Feed crop. Switch to Profile grid to adjust its thumbnail separately."}
         </p>
         {mediaError && (
           <span className="field-error" role="alert">
