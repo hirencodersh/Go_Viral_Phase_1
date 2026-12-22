@@ -306,6 +306,18 @@ export function CreatePostModal({ onClose, onCreated }: Props) {
     ) {
       return;
     }
+    if (mediaKind === "image") {
+      const undersizedIndex = cropInstructions.findIndex(
+        (instruction) => instruction !== null && instruction.width < 320
+      );
+      if (undersizedIndex >= 0) {
+        const width = cropInstructions[undersizedIndex]?.width ?? 0;
+        setSelectionError(
+          `Image ${undersizedIndex + 1} crop is ${Math.round(width)}px wide. Adjust it to at least 320px before uploading.`
+        );
+        return;
+      }
+    }
     if (mediaKind === "video" && !videoEdit) {
       setSelectionError("Wait for the video preview to finish loading.");
       return;

@@ -367,6 +367,9 @@ export async function processPostMedia(postId: string) {
   } catch (error) {
     console.error(`Media job ${postId} failed:`, error instanceof Error ? error.message : "Unknown processing error");
     await Promise.all(derivativeIds.map((asset) => destroyUploadedAsset(asset.id, asset.type)));
+    const hadPublishedMedia = Boolean(
+      post.processedUrl || post.mediaItems?.some((item) => item.processedUrl)
+    );
     const imageSources = post.mediaItems?.length
       ? post.mediaItems.map((item) => item.originalUrl || item.mediaUrl)
       : post.mediaType === "image" && post.originalUrl
@@ -417,7 +420,16 @@ export async function processPostMedia(postId: string) {
       console.warn(`Media job ${postId}: published verified original image${imageSources.length > 1 ? "s" : ""} after optimization failed`);
       return;
     }
-    await Post.updateOne({ _id: postId, status: { $in: ["processing", "active"] } }, { $set: { processingStatus: "FAILED", processingError: safeProcessingError(error, processingStep) } });
+    await Post.updateOne(
+      { _id: postId, status: { $in: ["processing", "active"] } },
+      {
+        $set: {
+          processingStatus: "FAILED",
+          processingError: safeProcessingError(error, processingStep),
+          ...(hadPublishedMedia ? { status: "active" } : {}),
+        },
+      }
+    );
     throw error;
   } finally {
     if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true });

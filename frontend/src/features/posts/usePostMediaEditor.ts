@@ -617,13 +617,13 @@ export function usePostMediaEditor(
     updateActiveCrop((crop) => (crop.dirty ? crop : { ...crop, dirty: true }));
   };
 
-  const handleCropComplete = (area: Area) => {
+  const handleCropComplete = (area: Area, userInitiated = false) => {
     const updateCrop = imagePreviewMode === "profile-grid"
       ? updateActiveProfileGridCrop
       : updateActiveCrop;
     updateCrop((crop) => {
-      if (!crop.dirty && crop.initialArea) return crop;
-      return { ...crop, area, dirty: true };
+      if (!userInitiated && !crop.dirty && crop.initialArea) return crop;
+      return { ...crop, area, dirty: crop.dirty || userInitiated };
     });
   };
 

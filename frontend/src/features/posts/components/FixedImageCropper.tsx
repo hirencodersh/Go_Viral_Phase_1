@@ -6,7 +6,7 @@ interface Props {
   aspect: number;
   initialArea?: Area | null;
   disabled?: boolean;
-  onCropComplete: (area: Area) => void;
+  onCropComplete: (area: Area, userInitiated?: boolean) => void;
 }
 
 interface Selection {
@@ -117,7 +117,7 @@ export function FixedImageCropper({ image, aspect, initialArea, disabled = false
       y: next.y * dimensions.height,
       width: next.width * dimensions.width,
       height: next.height * dimensions.height,
-    });
+    }, true);
   };
 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -149,7 +149,7 @@ export function FixedImageCropper({ image, aspect, initialArea, disabled = false
       y: next.y * dimensions.height,
       width: next.width * dimensions.width,
       height: next.height * dimensions.height,
-    });
+    }, true);
   };
 
   useEffect(() => {

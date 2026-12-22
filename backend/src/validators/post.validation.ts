@@ -4,7 +4,7 @@ import { uploadedAssetSchema } from "./media.validation";
 export const cropInstructionSchema = z.object({
   x: z.number().finite().min(0),
   y: z.number().finite().min(0),
-  width: z.number().finite().positive(),
+  width: z.number().finite().min(320, "The cropped image must be at least 320px wide"),
   height: z.number().finite().positive(),
   aspectRatio: z.number().finite().positive(),
 }).strict();

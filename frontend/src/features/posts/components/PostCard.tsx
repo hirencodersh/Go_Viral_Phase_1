@@ -12,6 +12,7 @@ import { PostTimestamp } from "./PostTimestamp";
 import { VideoPlayer } from "./VideoPlayer";
 import { PostHeatButton } from "./PostHeatButton";
 import { PostImageCarousel } from "./PostImageCarousel";
+import { PostMediaProcessing } from "./PostMediaProcessing";
 
 interface Props {
   post: Post;
@@ -31,6 +32,7 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const hasLongCaption = post.caption.length > CAPTION_PREVIEW_LENGTH;
   const canManagePost = user?.id === post.author.id;
+  const previewingTrim = post.mediaType === "video" && post.status === "processing" && Boolean(post.originalMediaUrl) && (post.videoTrimEnd ?? 0) > (post.videoTrimStart ?? 0);
 
   const handleDelete = async () => {
     setActionError(null);
@@ -105,15 +107,22 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
         }`}
       >
         {post.mediaType === "video" ? (
-          <VideoPlayer
-            key={`${post.mediaUrl}:${post.posterUrl ?? ""}`}
-            src={post.mediaUrl}
-            poster={post.posterUrl}
-            aspectRatio={post.aspectRatio}
-            className="post-card-video"
-            fluid={false}
-            paused={detailOpen}
-          />
+          post.status === "processing" && !previewingTrim ? (
+            <PostMediaProcessing aspectRatio={post.aspectRatio} />
+          ) : (
+            <VideoPlayer
+              key={`${post.mediaUrl}:${post.posterUrl ?? ""}:${previewingTrim ? post.videoTrimStart : "processed"}`}
+              src={previewingTrim ? post.originalMediaUrl! : post.mediaUrl}
+              poster={post.posterUrl}
+              aspectRatio={post.aspectRatio}
+              className="post-card-video"
+              fluid={false}
+              paused={detailOpen}
+              trimStart={post.videoTrimStart}
+              trimEnd={post.videoTrimEnd}
+              trimSource={previewingTrim}
+            />
+          )
         ) : (
           <PostImageCarousel post={post} onOpen={() => setDetailOpen(true)} />
         )}

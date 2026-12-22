@@ -269,6 +269,15 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     if (mediaKind === "image") {
       if (!editor.hasCropChanges) return payload;
       const instructions = editor.getCropInstructions();
+      const undersizedIndex = instructions.findIndex(
+        (instruction) => instruction !== null && instruction.width < 320
+      );
+      if (undersizedIndex >= 0) {
+        const width = instructions[undersizedIndex]?.width ?? 0;
+        throw new EditSubmissionError(
+          `Image ${undersizedIndex + 1} crop is ${Math.round(width)}px wide. Adjust it to at least 320px before saving.`
+        );
+      }
       if (isMultiImagePost) {
         if (instructions.some((instruction) => !instruction)) {
           throw new EditSubmissionError(
@@ -352,6 +361,15 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
     }
 
     const instructions = editor.getCropInstructions();
+    const undersizedIndex = instructions.findIndex(
+      (instruction) => instruction !== null && instruction.width < 320
+    );
+    if (undersizedIndex >= 0) {
+      const width = instructions[undersizedIndex]?.width ?? 0;
+      throw new EditSubmissionError(
+        `Image ${undersizedIndex + 1} crop is ${Math.round(width)}px wide. Adjust it to at least 320px before saving.`
+      );
+    }
     if (replacementImages.length === 1) {
       if (!instructions[0]) {
         throw new EditSubmissionError(

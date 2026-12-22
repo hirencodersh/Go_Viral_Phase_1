@@ -6,6 +6,7 @@ import { useAuth } from "../../auth/hooks/useAuth";
 import { postsApi, type Post } from "../posts.api";
 import { PostHeatButton } from "./PostHeatButton";
 import { PostImageCarousel } from "./PostImageCarousel";
+import { PostMediaProcessing } from "./PostMediaProcessing";
 import { EditPostModal } from "./EditPostModal";
 import { VideoPlayer } from "./VideoPlayer";
 import { useBodyScrollLock } from "../../../hooks/useBodyScrollLock";
@@ -29,6 +30,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
   const [actionError, setActionError] = useState<string | null>(null);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const hasLongCaption = post.caption.length > CAPTION_PREVIEW_LENGTH;
+  const previewingTrim = post.mediaType === "video" && post.status === "processing" && Boolean(post.originalMediaUrl) && (post.videoTrimEnd ?? 0) > (post.videoTrimStart ?? 0);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -110,14 +112,21 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
           }`}
         >
           {post.mediaType === "video" ? (
-            <VideoPlayer
-              key={`${post.mediaUrl}:${post.posterUrl ?? ""}`}
-              src={post.mediaUrl}
-              poster={post.posterUrl || post.profileGridUrl}
-              aspectRatio={post.aspectRatio}
-              fixedAspectRatio={3 / 4}
-              className="post-detail-video-player"
-            />
+            post.status === "processing" && !previewingTrim ? (
+              <PostMediaProcessing aspectRatio={3 / 4} />
+            ) : (
+              <VideoPlayer
+                key={`${post.mediaUrl}:${post.posterUrl ?? ""}:${previewingTrim ? post.videoTrimStart : "processed"}`}
+                src={previewingTrim ? post.originalMediaUrl! : post.mediaUrl}
+                poster={post.posterUrl || post.profileGridUrl}
+                aspectRatio={post.aspectRatio}
+                fixedAspectRatio={3 / 4}
+                className="post-detail-video-player"
+                trimStart={post.videoTrimStart}
+                trimEnd={post.videoTrimEnd}
+                trimSource={previewingTrim}
+              />
+            )
           ) : (
             <PostImageCarousel post={post} />
           )}
