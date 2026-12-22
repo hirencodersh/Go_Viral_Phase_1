@@ -124,12 +124,47 @@ export function FixedImageCropper({ image, aspect, initialArea, disabled = false
     if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
   };
 
+  const handleWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    if (disabled || !selection || !dimensions) return;
+    const imageAspect = dimensions.width / dimensions.height;
+    const centerX = selection.x + selection.width / 2;
+    const centerY = selection.y + selection.height / 2;
+    const maxWidth = Math.min(
+      2 * centerX,
+      2 * (1 - centerX),
+      2 * centerY * aspect / imageAspect,
+      2 * (1 - centerY) * aspect / imageAspect
+    );
+    const width = clamp(selection.width * (event.deltaY < 0 ? 1.08 : 1 / 1.08), 0.12, maxWidth);
+    const next = {
+      x: centerX - width / 2,
+      y: centerY - (width * imageAspect / aspect) / 2,
+      width,
+      height: width * imageAspect / aspect,
+    };
+    setSelection(next);
+    onCropComplete({
+      x: next.x * dimensions.width,
+      y: next.y * dimensions.height,
+      width: next.width * dimensions.width,
+      height: next.height * dimensions.height,
+    });
+  };
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.addEventListener("wheel", handleWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", handleWheel);
+  }, [disabled, selection, dimensions, aspect]);
+
   return (
     <div
       ref={stageRef}
       className="fixed-image-crop-stage"
       style={dimensions ? { aspectRatio: `${dimensions.width} / ${dimensions.height}` } : undefined}
-      aria-label="Image with movable and resizable crop selection"
+      aria-label="Image with movable and resizable crop selection. Scroll over the image to zoom the crop."
     >
       <img src={image} alt="Crop preview" onLoad={handleImageLoad} draggable={false} />
       {selection && (

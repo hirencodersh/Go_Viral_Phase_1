@@ -1325,8 +1325,10 @@
 .profile-photo-crop-header h2 { margin: 4px 0 0; color: var(--color-text); font-size: 21px; }
 .profile-photo-crop-help { margin: 0; color: var(--color-muted); font-size: 13px; line-height: 1.5; }
 .profile-photo-crop-stage { position: relative; width: min(260px, 100%); aspect-ratio: 1; justify-self: center; overflow: hidden; touch-action: none; cursor: grab; background: #172019; border-radius: 50%; box-shadow: 0 0 0 1px var(--color-border); }
+.profile-photo-crop-stage-full { max-width: 100%; aspect-ratio: auto; cursor: grab; background: #f1f4f1; border-radius: 12px; }
 .profile-photo-crop-stage:active { cursor: grabbing; }
 .profile-photo-crop-image { position: absolute; max-width: none; max-height: none; object-fit: fill; transform: translate(-50%, -50%); pointer-events: none; user-select: none; }
+.profile-photo-crop-image-full { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
 .profile-photo-crop-loader { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
 .profile-photo-crop-outline { position: absolute; box-sizing: border-box; border: 2px solid rgba(255,255,255,.92); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .profile-photo-zoom-control { display: grid; gap: 8px; color: #354139; font-size: 12px; font-weight: 700; }
