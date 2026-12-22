@@ -71,6 +71,16 @@ export const authApi = {
   async logout(): Promise<void> {
     await apiClient.post("/auth/logout");
   },
+
+  async sessionStatus(): Promise<{
+    authenticated: boolean;
+    sessionValid: boolean;
+    sessionId: string | null;
+    userId: string | undefined;
+  }> {
+    const response = await apiClient.get("/auth/session-status");
+    return response.data.data;
+  },
 };
 
 export const getApiErrorMessage = (error: unknown): string => {

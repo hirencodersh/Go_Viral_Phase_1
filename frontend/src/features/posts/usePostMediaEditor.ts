@@ -312,6 +312,17 @@ export function usePostMediaEditor(
   const videoCoverTime = videoState.coverTime ?? 0;
   const videoSoundEnabled = videoState.soundEnabled;
 
+  // Keep the preview element's muted property in sync with the checkbox,
+  // including when the element remounts or the source changes. The export
+  // uses the same state (videoEdit.soundEnabled), so preview and final
+  // video agree.
+  useEffect(() => {
+    const video = videoElementRef.current;
+    if (video) {
+      video.muted = !videoSoundEnabled;
+    }
+  }, [mediaKind, previewUrl, videoSoundEnabled]);
+
   useEffect(() => {
     if (!previewUrl || mediaKind !== "video") return;
     let cancelled = false;
@@ -696,6 +707,13 @@ export function usePostMediaEditor(
   const setVideoSoundEnabledValue = (enabled: boolean) => {
     setVideoState((current) => ({ ...current, soundEnabled: enabled }));
     setVideoDirty(true);
+    // React's `muted` prop only sets the attribute (defaultMuted) and does
+    // not reliably update the media property when toggled after load, so
+    // sync the element property immediately or the preview keeps playing
+    // sound after the checkbox is unchecked.
+    if (videoElementRef.current) {
+      videoElementRef.current.muted = !enabled;
+    }
   };
 
   const selectVideoCoverFile = (file: File) => {

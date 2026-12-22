@@ -145,6 +145,7 @@ describe("Authentication API", () => {
     service.login.mockResolvedValue({
       token: "signed-token",
       rememberMe: true,
+      sessionId: "test-session-id-1",
       user,
     });
 
@@ -168,6 +169,7 @@ describe("Authentication API", () => {
     service.login.mockResolvedValue({
       token: "signed-token",
       rememberMe: false,
+      sessionId: "test-session-id-2",
       user,
     });
 

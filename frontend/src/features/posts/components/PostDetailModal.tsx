@@ -125,6 +125,7 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
                 trimStart={post.videoTrimStart}
                 trimEnd={post.videoTrimEnd}
                 trimSource={previewingTrim}
+                soundEnabled={post.videoSoundEnabled !== false}
               />
             )
           ) : (

@@ -428,6 +428,12 @@ export function PostMediaEditorView({
                 muted={!videoSoundEnabled}
                 preload="metadata"
                 poster={coverPreviewUrl || undefined}
+                onVolumeChange={(event) => {
+                  // The checkbox is the source of truth for the export:
+                  // don't let the native controls re-enable preview sound
+                  // while "Keep original audio" is unchecked.
+                  if (!videoSoundEnabled) event.currentTarget.muted = true;
+                }}
                 onError={() => controller.setVideoPreviewError(true)}
                 onCanPlay={() => controller.setVideoPreviewError(false)}
                 style={{ width: "100%", height: "100%", objectFit: "contain" }}

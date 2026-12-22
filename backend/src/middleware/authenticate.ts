@@ -4,10 +4,17 @@ import { getJwtSecret } from "../config/env";
 import { AppError } from "../utils/AppError";
 import { User } from "../models/User";
 import { AGE_RESTRICTION_MESSAGE, calculateAge } from "../utils/age";
+import { sessionService } from "../services/session.service";
 
 export const AUTH_COOKIE_NAME = "social_access_token";
 
-export const authenticate: RequestHandler = (req, _res, next) => {
+interface JwtPayload {
+  sub: string;
+  dob?: string;
+  sid?: string;
+}
+
+export const authenticate: RequestHandler = async (req, _res, next) => {
   const authorizationHeader = req.get("authorization");
   let token: unknown;
 
@@ -28,10 +35,28 @@ export const authenticate: RequestHandler = (req, _res, next) => {
   }
 
   try {
-    const payload = jwt.verify(token, getJwtSecret());
+    const payload = jwt.verify(token, getJwtSecret()) as JwtPayload;
     if (typeof payload !== "object" || typeof payload.sub !== "string") {
       throw new AppError(401, "Invalid or expired authentication token");
     }
+
+    // Validate session against Redis if session ID is present in the token.
+    // Session validation is optional; if Redis is unavailable, we allow the request.
+    if (payload.sid) {
+      try {
+        const isValid = await sessionService.isValidSession(
+          payload.sub,
+          payload.sid
+        );
+        if (!isValid) {
+          next(new AppError(401, "Session invalidated. Please sign in again."));
+          return;
+        }
+      } catch {
+        // Session tracking unavailable; proceed with token validation only
+      }
+    }
+
     if (payload.dob !== undefined) {
       if (typeof payload.dob !== "string") {
         throw new AppError(401, "Invalid or expired authentication token");

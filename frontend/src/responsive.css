@@ -31,11 +31,17 @@ video {
   height: 100%;
   max-height: none;
   aspect-ratio: auto;
-  object-fit: cover;
+  /* The stored cover is always 3:4 while this box follows the video's own
+     ratio, so `cover` cropped the selected cover (and, when the box is
+     capped by the card width, the playing frame). `contain` shows the
+     full cover/frame centered, matching Profile and Post Details. */
+  object-fit: contain;
+  object-position: center;
 }
 
 .post-card-media-video > .post-card-video .video-player-cover img {
-  object-fit: cover;
+  object-fit: contain;
+  object-position: center;
 }
 
 @media (max-width: 700px) {

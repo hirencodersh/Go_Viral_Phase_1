@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { Profile, normalizeUserRoles } from "../models/Profile";
@@ -42,14 +43,23 @@ const toPublicUser = (
   roles: normalizeUserRoles(profile.roles),
 });
 
-const createToken = (userId: string, rememberMe: boolean, dateOfBirth?: Date | string): string => {
+const createToken = (
+  userId: string,
+  rememberMe: boolean,
+  dateOfBirth?: Date | string,
+  sessionId?: string
+): string => {
   const birthDate =
     dateOfBirth instanceof Date
       ? dateOfBirth.toISOString().slice(0, 10)
       : dateOfBirth;
-  return jwt.sign({ sub: userId, dob: birthDate }, getJwtSecret(), {
-    expiresIn: rememberMe ? "30d" : "1d",
-  });
+  return jwt.sign(
+    { sub: userId, dob: birthDate, sid: sessionId },
+    getJwtSecret(),
+    {
+      expiresIn: rememberMe ? "30d" : "1d",
+    }
+  );
 };
 
 const duplicateField = (error: unknown): string | undefined => {
@@ -173,10 +183,18 @@ export const authService = {
       throw new AppError(500, "Account profile is unavailable");
     }
 
+    const sessionId = crypto.randomUUID();
+
     return {
-      token: createToken(user._id.toString(), input.rememberMe, user.dateOfBirth),
+      token: createToken(
+        user._id.toString(),
+        input.rememberMe,
+        user.dateOfBirth,
+        sessionId
+      ),
       rememberMe: input.rememberMe,
       user: toPublicUser(user, profile),
+      sessionId,
     };
   },
 

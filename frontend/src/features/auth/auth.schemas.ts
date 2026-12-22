@@ -74,6 +74,8 @@ export const loginSchema = z.object({
   identifier: loginIdentifierSchema,
   password: passwordSchema,
   rememberMe: z.boolean(),
+  // Optional session tracking for multi-tab single-session enforcement
+  tabId: z.string().optional(),
 });
 
 export const forgotPasswordSchema = z.object({

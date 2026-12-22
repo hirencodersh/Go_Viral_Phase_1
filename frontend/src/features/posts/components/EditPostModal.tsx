@@ -547,7 +547,7 @@ export function EditPostModal({ post, onClose, onUpdated }: Props) {
               disabled={isSaving}
               idPrefix={mode === "edit" ? "edit-post" : "edit-replacement"}
               showVideoTrim={mode !== "edit"}
-              showVideoSound={mode !== "edit"}
+              showVideoSound
             />
           ) : null}
 

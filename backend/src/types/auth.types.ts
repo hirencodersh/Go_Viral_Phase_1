@@ -29,4 +29,5 @@ export interface AuthResult {
   token: string;
   rememberMe: boolean;
   user: PublicUser;
+  sessionId: string;
 }

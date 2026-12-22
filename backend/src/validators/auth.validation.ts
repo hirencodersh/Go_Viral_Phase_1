@@ -73,6 +73,8 @@ export const loginSchema = z
     email: emailSchema.optional(),
     password: passwordSchema,
     rememberMe: z.boolean().default(false),
+    // Optional session tracking for multi-tab single-session enforcement
+    tabId: z.string().optional(),
   })
   .refine((input) => Boolean(input.identifier || input.email), {
     path: ["identifier"],
@@ -82,6 +84,7 @@ export const loginSchema = z
     email: input.identifier || input.email || "",
     password: input.password,
     rememberMe: input.rememberMe,
+    tabId: input.tabId,
   }));
 
 export const forgotPasswordSchema = z

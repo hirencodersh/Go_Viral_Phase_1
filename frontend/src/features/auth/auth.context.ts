@@ -12,6 +12,7 @@ export interface AuthContextValue {
   login: (input: LoginFormValues) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (updates: Partial<AuthUser>) => void;
+  tabId: string;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

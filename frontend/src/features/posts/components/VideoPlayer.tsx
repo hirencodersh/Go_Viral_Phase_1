@@ -16,6 +16,8 @@ interface Props {
   trimEnd?: number;
   trimSource?: boolean;
   trimFailed?: boolean;
+  /** When false, the post was saved without audio: force muted and disable unmute. */
+  soundEnabled?: boolean;
 }
 
 function getSourceType(src: string, sourceType?: string): string | undefined {
@@ -25,6 +27,13 @@ function getSourceType(src: string, sourceType?: string): string | undefined {
   if (path.endsWith(".mov")) return "video/quicktime";
   return undefined;
 }
+
+/**
+ * Elements of every VideoPlayer that has started playback and not yet
+ * paused. Starting a new video pauses all others, so only one video
+ * plays at a time across the feed, Explore, and Post Details.
+ */
+const playingVideoElements = new Set<HTMLVideoElement>();
 
 export function VideoPlayer({
   src,
@@ -38,6 +47,7 @@ export function VideoPlayer({
   trimEnd = 0,
   trimSource = false,
   trimFailed = false,
+  soundEnabled = true,
 }: Props) {
   const playerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -47,7 +57,8 @@ export function VideoPlayer({
   const [hasError, setHasError] = useState(false);
   const [startedSrc, setStartedSrc] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const soundDisabled = soundEnabled === false;
+  const [isMuted, setIsMuted] = useState(soundDisabled);
   const [playbackTime, setPlaybackTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(0);
   // Use the same clip controls for the source and processed exports. The
@@ -87,6 +98,43 @@ export function VideoPlayer({
   useEffect(() => {
     if (paused) videoRef.current?.pause();
   }, [paused]);
+
+  // Pause when the player scrolls completely out of the viewport (e.g.
+  // scrolling down the Home feed). Playback is not auto-resumed when it
+  // scrolls back — the user presses play again.
+  useEffect(() => {
+    const root = playerRef.current;
+    const video = videoRef.current;
+    if (!root || !video || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => !entry.isIntersecting) && !video.paused) {
+          video.pause();
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(root);
+    return () => {
+      observer.disconnect();
+      playingVideoElements.delete(video);
+    };
+  }, []);
+
+  // A post saved with "Keep original audio" unchecked must never play
+  // sound — including the processing preview, which plays the original
+  // upload (still carrying its audio track) until the muted export ready.
+  // The displayed muted state is derived from `soundDisabled` below, so
+  // this effect only needs to sync the media element itself.
+  useEffect(() => {
+    if (!soundDisabled) return;
+    if (videoRef.current) {
+      videoRef.current.muted = true;
+    }
+  }, [soundDisabled, src]);
+  const effectiveMuted = soundDisabled || isMuted;
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -186,23 +234,34 @@ export function VideoPlayer({
         poster={resolvedPoster}
         controls={false}
         playsInline
+        muted={soundDisabled}
         preload="metadata"
         onLoadedMetadata={updateAspectRatio}
         onPlay={() => {
           const video = videoRef.current;
+          if (video) {
+            // Only one video at a time: pause every other active player.
+            playingVideoElements.forEach((other) => {
+              if (other !== video && !other.paused) other.pause();
+            });
+            playingVideoElements.add(video);
+          }
           if (video && useTrimControls && (video.currentTime < clipStart || video.currentTime >= clipEnd)) {
             video.currentTime = clipStart;
           }
           setIsPlaying(true);
         }}
         onPlaying={() => setStartedSrc(src)}
-        onPause={() => setIsPlaying(false)}
+        onPause={() => {
+          if (videoRef.current) playingVideoElements.delete(videoRef.current);
+          setIsPlaying(false);
+        }}
         onSeeking={handleSeeking}
         onTimeUpdate={handleTimeUpdate}
         onDurationChange={updateAspectRatio}
         onCanPlay={() => setHasError(false)}
         onError={() => setHasError(true)}
-        aria-label="Video player with original audio"
+        aria-label={soundDisabled ? "Muted video player" : "Video player with original audio"}
         onTimeUpdateCapture={() => {
           if (videoRef.current) {
             setPlaybackTime(videoRef.current.currentTime);
@@ -245,15 +304,19 @@ export function VideoPlayer({
           <span className="video-player-trim-time">{formatTime(controlDuration)}</span>
           <button
             type="button"
-            aria-label={isMuted ? "Unmute video" : "Mute video"}
+            aria-label={
+              soundDisabled ? "Video is muted" : effectiveMuted ? "Unmute video" : "Mute video"
+            }
+            disabled={soundDisabled}
+            title={soundDisabled ? "This video was posted without sound" : undefined}
             onClick={() => {
               const video = videoRef.current;
-              if (!video) return;
+              if (!video || soundDisabled) return;
               video.muted = !video.muted;
               setIsMuted(video.muted);
             }}
           >
-            {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+            {effectiveMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
           </button>
           <button type="button" aria-label={nativeFullscreen || fallbackFullscreen ? "Exit fullscreen" : "View video fullscreen"} onClick={enterFullscreen}>
             {nativeFullscreen || fallbackFullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}

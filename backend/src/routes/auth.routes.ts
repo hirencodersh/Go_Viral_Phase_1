@@ -9,6 +9,7 @@ import {
   register,
   resetPassword,
   resendEmailOtp,
+  sessionStatus,
   verifyEmail,
 } from "../controllers/auth.controller";
 import {
@@ -31,5 +32,6 @@ router.post("/forgot-password", authRateLimit, validateBody(forgotPasswordSchema
 router.post("/reset-password", authRateLimit, validateBody(resetPasswordSchema), resetPassword);
 router.post("/logout", logout);
 router.get("/me", authenticate, me);
+router.get("/session-status", authenticate, sessionStatus);
 
 export default router;

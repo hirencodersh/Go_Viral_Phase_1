@@ -4,6 +4,7 @@ import connectDB from "./config/database";
 import { getConfig } from "./config/env";
 import { ZodError } from "zod";
 import { startMediaWorker } from "./services/mediaProcessor";
+import { sessionService } from "./services/session.service";
 import type { Worker } from "bullmq";
 import type { Server } from "http";
 import type { MediaProcessingJob } from "./services/mediaQueue";
@@ -20,6 +21,8 @@ const startServer = async (): Promise<void> => {
     await connectDB();
 
     if (process.env.REDIS_URL?.trim()) {
+      // Initialize session service with Redis
+      sessionService; // ensures connection is established
       mediaWorker = startMediaWorker();
       mediaWorker.on("error", (error) => {
         console.error("Media worker connection error:", error.message);
@@ -27,7 +30,7 @@ const startServer = async (): Promise<void> => {
       await mediaWorker.waitUntilReady();
       console.log("Media processing worker connected to Redis and is ready");
     } else {
-      console.error("REDIS_URL is not set; media processing worker was not started");
+      console.error("REDIS_URL is not set; media processing worker and session service were not started");
     }
 
     server = app.listen(config.PORT, () => {
@@ -50,7 +53,11 @@ const startServer = async (): Promise<void> => {
                 });
               })
             : Promise.resolve();
-          await Promise.all([closeHttpServer, mediaWorker?.close()]);
+          await Promise.all([
+            closeHttpServer,
+            mediaWorker?.close(),
+            sessionService.close(),
+          ]);
           await mongoose.disconnect();
         } catch (error) {
           console.error("Error during graceful shutdown:", error);

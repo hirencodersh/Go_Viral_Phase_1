@@ -11,7 +11,7 @@ import { useAuth } from "../hooks/useAuth";
 import { loginSchema, type LoginFormValues } from "../auth.schemas";
 
 export function LoginPage() {
-  const { login, initializationError } = useAuth();
+  const { login, initializationError, tabId } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const navigationState = location.state as {
@@ -34,7 +34,7 @@ export function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
     try {
-      await login(values);
+      await login({ ...values, tabId });
       const returnTo = navigationState?.from;
       const destination =
         returnTo?.pathname?.startsWith("/") && returnTo.pathname !== "/login"

@@ -1586,7 +1586,7 @@
 .post-detail-media-video { display: grid; place-items: center; width: 100%; min-height: 0; max-height: min(70dvh, 520px); padding: 12px; overflow: hidden; background: #f0f3f1; border: 0; }
 .post-detail-video-player { width: min(100%, 390px); height: auto; max-width: 100%; max-height: min(70dvh, 520px); aspect-ratio: 3 / 4; }
 .post-detail-video-player .video-player-native { width: 100%; height: 100%; max-height: min(70dvh, 520px); aspect-ratio: 3 / 4; object-fit: contain; }
-.post-detail-video-player .video-player-cover img { object-fit: cover; }
+.post-detail-video-player .video-player-cover img { object-fit: contain; object-position: center; }
 .post-detail-media > img { display: block; width: 100%; height: 100%; max-width: 100%; max-height: min(74dvh, 620px); object-fit: contain; object-position: center; }
 .post-detail-caption { margin: 14px 0 4px; color: #4f5d55; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .post-detail-actions { display: flex; align-items: center; gap: 8px; }
@@ -1799,6 +1799,13 @@
   object-fit: cover;
   object-position: center;
   background: #ffffff;
+}
+/* Video covers use the same contained rendering as Home and Post Details
+   so the selected cover is never cropped, whatever its aspect ratio.
+   The canonical 3:4 poster fills the 3:4 tile exactly as before. */
+.profile-post-grid-item .profile-post-video-poster {
+  object-fit: contain;
+  object-position: center;
 }
 .profile-post-image-carousel {
   position: absolute;

@@ -46,6 +46,7 @@ export function PostMediaThumbnail({ post }: Props) {
       <>
         {posterUrl ? (
           <img
+            className="profile-post-video-poster"
             src={posterUrl}
             alt={post.caption ? `Video: ${post.caption}` : "Video post thumbnail"}
             loading="lazy"
@@ -53,6 +54,7 @@ export function PostMediaThumbnail({ post }: Props) {
           />
         ) : !videoFailed ? (
           <video
+            className="profile-post-video-poster"
             src={getVideoFrameFallbackUrl(post.mediaUrl)}
             muted
             playsInline
