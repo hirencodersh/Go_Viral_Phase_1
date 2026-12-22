@@ -35,7 +35,7 @@ video {
 }
 
 .post-card-media-video > .post-card-video .video-player-cover img {
-  object-fit: contain;
+  object-fit: cover;
 }
 
 @media (max-width: 700px) {
@@ -61,7 +61,7 @@ video {
 .post-card img,
 .create-post-preview img,
 .post-detail-modal img {
-  height: auto;
+  /* height: auto; */
 }
 
 .search-results {
@@ -991,11 +991,19 @@ video {
   }
 
   .post-detail-media.post-detail-media-video > .post-detail-video-player {
-    width: 100%;
+    width: min(100%, 390px);
     height: auto;
     max-width: 100%;
     max-height: min(66dvh, 496px);
     aspect-ratio: 3 / 4;
+  }
+
+  .post-detail-video-player .video-player-native {
+    width: 100%;
+    height: 100%;
+    max-height: min(66dvh, 496px);
+    aspect-ratio: 3 / 4;
+    object-fit: contain;
   }
 
   .create-post-preview,
