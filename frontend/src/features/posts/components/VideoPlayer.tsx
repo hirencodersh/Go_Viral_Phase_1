@@ -62,6 +62,7 @@ export function VideoPlayer({
   const fallbackAspect = savedAspectRatio && Number.isFinite(savedAspectRatio) ? savedAspectRatio : 16 / 9;
   const sourceAspectRatio = measuredAspect?.src === src ? measuredAspect.ratio : fallbackAspect;
   const aspectRatio = fixedAspectRatio ?? sourceAspectRatio;
+  const isHorizontalVideo = sourceAspectRatio >= 1;
   const resolvedPoster = poster ?? getVideoPosterUrl(src);
   const resolvedType = getSourceType(src, sourceType);
   const wrapperStyle = {
@@ -176,7 +177,7 @@ export function VideoPlayer({
   return (
     <div
       ref={playerRef}
-      className={`video-player${className ? ` ${className}` : ""}${fallbackFullscreen ? " video-player-fallback-fullscreen" : ""}`}
+      className={`video-player${className ? ` ${className}` : ""}${isHorizontalVideo ? " video-player-horizontal" : ""}${fallbackFullscreen ? " video-player-fallback-fullscreen" : ""}`}
       style={wrapperStyle}
     >
       <video
