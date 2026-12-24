@@ -1,4 +1,5 @@
 import { Flame } from "lucide-react";
+import { formatCount } from "../../../utils/formatCount";
 import type { UserProfile } from "../types/profile";
 import { ProfilePhotoUpload } from "./ProfilePhotoUpload";
 
@@ -13,6 +14,8 @@ interface Props {
   followersCount: number;
   followingCount: number;
   heat: number;
+  firesGiven: number;
+  statsLoading?: boolean;
   onFollowers: () => void;
   onFollowing: () => void;
 }
@@ -28,6 +31,8 @@ export function ProfileCard({
   followersCount,
   followingCount,
   heat,
+  firesGiven,
+  statsLoading = false,
   onFollowers,
   onFollowing,
 }: Props) {
@@ -52,17 +57,23 @@ export function ProfileCard({
           <p className="profile-email">{profile.email}</p>
         <p className="profile-bio" title={profile.bio || "No bio added yet."}>{profile.bio || "No bio added yet."}</p>
         <div className="profile-stats profile-stats-inline">
-          <div><strong>{postCount}</strong><span>Posts</span></div>
+          <div><strong>{statsLoading ? "…" : formatCount(postCount)}</strong><span>Posts</span></div>
           <button type="button" onClick={onFollowers}>
-            <strong>{followersCount}</strong><span>Followers</span>
+            <strong>{statsLoading ? "…" : formatCount(followersCount)}</strong><span>Followers</span>
           </button>
           <button type="button" onClick={onFollowing}>
-            <strong>{followingCount}</strong><span>Following</span>
+            <strong>{statsLoading ? "…" : formatCount(followingCount)}</strong><span>Following</span>
           </button>
           {isCreator && (
             <div>
-              <strong>{heat}</strong>
+              <strong>{statsLoading ? "…" : formatCount(heat)}</strong>
               <span><Flame className="profile-stats-heat-icon" aria-hidden="true" />Heat</span>
+            </div>
+          )}
+          {profile.roles.includes("fan") && (
+            <div>
+              <strong>{statsLoading ? "…" : formatCount(firesGiven)}</strong>
+              <span><Flame className="profile-stats-heat-icon" aria-hidden="true" />Fires Given</span>
             </div>
           )}
         </div>

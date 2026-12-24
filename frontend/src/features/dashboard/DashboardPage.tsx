@@ -1,9 +1,6 @@
 import axios from "axios";
 import { useEffect, useState } from "react";
-import {
-  Heart,
-  SquarePlus,
-} from "lucide-react";
+import { Flame, SquarePlus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../auth/auth.api";
 import { useAuth } from "../auth/hooks/useAuth";
@@ -203,7 +200,7 @@ export function DashboardPage() {
             {!postsLoading && !postsError && posts.length === 0 && (
               <div className="empty-feed">
                 <span className="empty-feed-icon">
-                  <Heart aria-hidden="true" />
+                  <Flame aria-hidden="true" />
                 </span>
                 <h3>Your feed is ready</h3>
                 <p>

@@ -7,6 +7,7 @@
     "dev": "dotenv -e .env.development -- tsx watch src/server.ts",
     "start": "node dist/server.js",
     "email:verify": "dotenv -e .env.development -- tsx src/scripts/verifySmtp.ts",
+    "credits:reconcile": "tsx src/scripts/reconcileEngagementCredits.ts",
     "media:worker": "dotenv -e .env.development -- tsx src/mediaWorker.ts",
     "media:worker:start": "node dist/mediaWorker.js",
     "build": "tsc",

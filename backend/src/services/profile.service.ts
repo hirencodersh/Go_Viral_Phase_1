@@ -5,7 +5,7 @@ import {
 } from "../models/Profile";
 import { User } from "../models/User";
 import { Post } from "../models/Post";
-import { PostLike } from "../models/PostLike";
+import { EngagementCredit } from "../models/EngagementCredit";
 import { Follow } from "../models/Follow";
 import { followService } from "./follow.service";
 import { AppError } from "../utils/AppError";
@@ -33,6 +33,7 @@ export interface PublicProfileData {
   followersCount: number;
   followingCount: number;
   heat: number;
+  firesGiven: number;
   isOwnProfile: boolean;
   isFollowing: boolean;
 }
@@ -175,36 +176,22 @@ export const profileService = {
     const profile = await Profile.findOne({ user: userObjectId });
     if (!profile) throw new AppError(404, "Profile not found");
 
-    const [postCount, followCounts, heatResult, followingRecord] = await Promise.all([
+    const [postCount, followCounts, heatResult, followingRecord, firesGiven] = await Promise.all([
       Post.countDocuments({ author: userObjectId, status: "active" }),
       followService.getCounts(profileUserId),
       Post.aggregate<{ heat: number }>([
         { $match: { author: userObjectId, status: "active" } },
         {
-          $lookup: {
-            from: PostLike.collection.name,
-            localField: "_id",
-            foreignField: "post",
-            as: "likes",
-          },
-        },
-        {
           $group: {
             _id: null,
-            heat: {
-              $sum: {
-                $add: [
-                  { $ifNull: ["$engagementCredits", 0] },
-                  { $size: "$likes" },
-                ],
-              },
-            },
+            heat: { $sum: { $ifNull: ["$engagementCredits", 0] } },
           },
         },
       ]),
       viewerObjectId.equals(userObjectId)
         ? null
         : Follow.exists({ follower: viewerObjectId, following: userObjectId }),
+      EngagementCredit.countDocuments({ userId: userObjectId, type: "fire" }),
     ]);
 
     return {
@@ -218,6 +205,7 @@ export const profileService = {
       followersCount: followCounts.followersCount,
       followingCount: followCounts.followingCount,
       heat: heatResult[0]?.heat || 0,
+      firesGiven,
       isOwnProfile: viewerObjectId.equals(userObjectId),
       isFollowing: Boolean(followingRecord),
     };

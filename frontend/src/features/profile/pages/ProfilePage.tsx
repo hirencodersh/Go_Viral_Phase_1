@@ -18,11 +18,12 @@ import type { Post } from "../../posts/posts.api";
 import { subscribePostUpdated } from "../../posts/postEvents";
 import { PostDetailModal } from "../../posts/components/PostDetailModal";
 import { PostMediaThumbnail } from "../../posts/components/PostMediaThumbnail";
-import { PostHeatButton } from "../../posts/components/PostHeatButton";
+import { PostFireButton } from "../../posts/components/PostFireButton";
 import { PostTimestamp } from "../../posts/components/PostTimestamp";
 import { CreatePostModal } from "../../posts/components/CreatePostModal";
 import { MainHeader } from "../../dashboard/MainHeader";
 import { MainSidebar } from "../../dashboard/MainSidebar";
+import { formatCount } from "../../../utils/formatCount";
 
 export function ProfilePage() {
   const { user, logout, updateUser } = useAuth();
@@ -55,10 +56,13 @@ export function ProfilePage() {
   const [roleBusy, setRoleBusy] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const [createPostOpen, setCreatePostOpen] = useState(false);
+  const [profileRetry, setProfileRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setProfileLoadFailed(false);
 
     const request = !isOwnProfileRoute && userId
       ? Promise.all([
@@ -69,6 +73,7 @@ export function ProfilePage() {
           setProfile(null);
           setOwnStats(null);
           setError(null);
+          setProfileLoadFailed(false);
           setPublicProfile(nextPublicProfile);
           setProfilePosts(posts);
         })
@@ -76,6 +81,7 @@ export function ProfilePage() {
           if (!active) return;
           setPublicProfile(null);
           setError(null);
+          setProfileLoadFailed(false);
           setProfile(currentProfile);
           updateUser({
             id: currentProfile._id,
@@ -100,6 +106,7 @@ export function ProfilePage() {
     request
       .catch((caught) => {
         if (!active) return;
+        setProfileLoadFailed(true);
         setProfilePosts([]);
         setError(getApiErrorMessage(caught));
       })
@@ -110,7 +117,7 @@ export function ProfilePage() {
     return () => {
       active = false;
     };
-  }, [isOwnProfileRoute, targetKey, updateUser, userId]);
+  }, [isOwnProfileRoute, profileRetry, targetKey, updateUser, userId]);
 
   const activeProfileId = publicProfile?._id || profile?._id;
   useEffect(() => {
@@ -196,8 +203,28 @@ export function ProfilePage() {
   };
 
   const handleProfilePostDeleted = (postId: string) => {
+    const deletedPost = profilePosts.find((post) => post.id === postId);
     setProfilePosts((current) => current.filter((post) => post.id !== postId));
     setSelectedPost(null);
+    if (!deletedPost || deletedPost.status !== "active") return;
+    setOwnStats((current) =>
+      current && current._id === deletedPost.author.id
+        ? {
+            ...current,
+            postCount: Math.max(0, current.postCount - 1),
+            heat: Math.max(0, current.heat - deletedPost.engagementCredits),
+          }
+        : current
+    );
+    setPublicProfile((current) =>
+      current && current._id === deletedPost.author.id
+        ? {
+            ...current,
+            postCount: Math.max(0, current.postCount - 1),
+            heat: Math.max(0, current.heat - deletedPost.engagementCredits),
+          }
+        : current
+    );
   };
 
   const handleFollowListChanged = (
@@ -309,7 +336,24 @@ export function ProfilePage() {
             </Link>
           </header>
           <div className="profile-page-content">
-        {error && <div className="profile-notice profile-notice-error" role="alert">{error}</div>}
+        {error && (
+          <div className="profile-notice profile-notice-error" role="alert">
+            <span>{error}</span>
+            {profileLoadFailed && (
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setResolvedKey(null);
+                  setProfileRetry((attempt) => attempt + 1);
+                }}
+              >
+                Try again
+              </button>
+            )}
+          </div>
+        )}
         {publicProfile && (
           <>
             <section className="profile-card profile-information public-profile-card">
@@ -329,13 +373,19 @@ export function ProfilePage() {
                   <p className="profile-username">@{publicProfile.username}</p>
                 <p className="profile-bio" title={publicProfile.bio || "No bio added yet."}>{publicProfile.bio || "No bio added yet."}</p>
                   <div className="profile-stats">
-                    <button type="button" onClick={() => undefined}><strong>{publicProfile.postCount}</strong><span>Posts</span></button>
-                    <button type="button" onClick={() => setFollowList("followers")}><strong>{publicProfile.followersCount}</strong><span>Followers</span></button>
-                    <button type="button" onClick={() => setFollowList("following")}><strong>{publicProfile.followingCount}</strong><span>Following</span></button>
+                    <button type="button" onClick={() => undefined}><strong>{formatCount(publicProfile.postCount)}</strong><span>Posts</span></button>
+                    <button type="button" onClick={() => setFollowList("followers")}><strong>{formatCount(publicProfile.followersCount)}</strong><span>Followers</span></button>
+                    <button type="button" onClick={() => setFollowList("following")}><strong>{formatCount(publicProfile.followingCount)}</strong><span>Following</span></button>
                     {publicProfile.roles.includes("creator") && (
                       <div>
-                        <strong>{publicProfile.heat}</strong>
+                        <strong>{formatCount(publicProfile.heat)}</strong>
                         <span><Flame className="profile-stats-heat-icon" aria-hidden="true" />Heat</span>
+                      </div>
+                    )}
+                    {publicProfile.roles.includes("fan") && (
+                      <div>
+                        <strong>{formatCount(publicProfile.firesGiven)}</strong>
+                        <span><Flame className="profile-stats-heat-icon" aria-hidden="true" />Fires Given</span>
                       </div>
                     )}
                   </div>
@@ -378,6 +428,7 @@ export function ProfilePage() {
                 followersCount={ownStats.followersCount}
                 followingCount={ownStats.followingCount}
                 heat={ownStats.heat}
+                firesGiven={ownStats.firesGiven}
                 onFollowers={() => setFollowList("followers")}
                 onFollowing={() => setFollowList("following")}
               />
@@ -393,6 +444,8 @@ export function ProfilePage() {
                 followersCount={0}
                 followingCount={0}
                 heat={0}
+                firesGiven={0}
+                statsLoading
                 onFollowers={() => setFollowList("followers")}
                 onFollowing={() => setFollowList("following")}
               />
@@ -408,7 +461,7 @@ export function ProfilePage() {
             <div className="profile-post-tabs" role="tablist" aria-label="Profile content">
               <span className="profile-post-tab profile-post-tab-active" role="tab" aria-selected="true">Posts</span>
             </div>
-            {profilePosts.length === 0 ? (
+            {profilePosts.length === 0 ? error ? null : (
               <p className="posts-status">No posts yet.</p>
             ) : (
               <div className="profile-post-grid">
@@ -431,7 +484,7 @@ export function ProfilePage() {
                     </button>
                     <div className="profile-post-mobile-info">
                       <div className="profile-post-mobile-meta-row">
-                        <PostHeatButton
+                        <PostFireButton
                           post={post}
                           onUpdated={(updatedPost) => handleProfilePostUpdated(updatedPost, false)}
                         />

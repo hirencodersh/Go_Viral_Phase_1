@@ -1,8 +1,9 @@
-import { Types, type FilterQuery } from "mongoose";
+import mongoose, { Types, type FilterQuery } from "mongoose";
 import { z } from "zod";
 import "../models/Profile";
 import { Post, type PostMediaItemRecord, type PostMediaType, type PostRecord } from "../models/Post";
 import { PostLike } from "../models/PostLike";
+import { EngagementCredit } from "../models/EngagementCredit";
 import { AppError } from "../utils/AppError";
 
 interface CreatePostInput {
@@ -101,6 +102,9 @@ interface PostEntry {
   hashtags: string[];
   engagementCredits: number;
   isLiked: boolean;
+  isFired: boolean;
+  watch15Earned?: boolean;
+  watch30Earned?: boolean;
   mediaUrl: string;
   mediaType: PostMediaType;
   mediaItems?: Array<{
@@ -262,6 +266,9 @@ const toPostEntry = (post: {
     hashtags: post.hashtags || [],
     engagementCredits: post.engagementCredits || 0,
     isLiked: false,
+    isFired: false,
+    watch15Earned: false,
+    watch30Earned: false,
     mediaUrl: post.processedUrl || post.mediaUrl,
     mediaType: post.mediaType,
     mediaItems: post.mediaItems?.map((item) => {
@@ -340,28 +347,46 @@ const addLikeState = async (
 
   const postIds = posts.map((post) => new Types.ObjectId(post.id));
   const viewerObjectId = getUserId(viewerId);
-  const [likeCounts, viewerLikes] = await Promise.all([
-    PostLike.aggregate<{ _id: Types.ObjectId; count: number }>([
-      { $match: { post: { $in: postIds } } },
-      { $group: { _id: "$post", count: { $sum: 1 } } },
-    ]),
+  const [viewerLikes, viewerFires, viewerWatchCredits] = await Promise.all([
     PostLike.find({
       post: { $in: postIds },
       user: viewerObjectId,
     }).select("post"),
+    EngagementCredit.find({
+      postId: { $in: postIds },
+      userId: viewerObjectId,
+      type: "fire",
+    }).select("postId"),
+    EngagementCredit.find({
+      postId: { $in: postIds },
+      userId: viewerObjectId,
+      type: { $in: ["watch15", "watch30"] },
+    }).select("postId type"),
   ]);
-  const countsByPostId = new Map(
-    likeCounts.map((like) => [like._id.toString(), like.count])
-  );
   const likedPostIds = new Set(
     viewerLikes.map((like) => like.post.toString())
+  );
+  const firedPostIds = new Set(
+    viewerFires.map((credit) => credit.postId.toString())
+  );
+  const watch15PostIds = new Set(
+    viewerWatchCredits
+      .filter((credit) => credit.type === "watch15")
+      .map((credit) => credit.postId.toString())
+  );
+  const watch30PostIds = new Set(
+    viewerWatchCredits
+      .filter((credit) => credit.type === "watch30")
+      .map((credit) => credit.postId.toString())
   );
 
   return posts.map((post) => ({
     ...post,
-    engagementCredits:
-      post.engagementCredits + (countsByPostId.get(post.id) || 0),
+    engagementCredits: post.engagementCredits,
     isLiked: likedPostIds.has(post.id),
+    isFired: firedPostIds.has(post.id),
+    watch15Earned: watch15PostIds.has(post.id),
+    watch30Earned: watch30PostIds.has(post.id),
   }));
 };
 
@@ -619,6 +644,87 @@ export const postService = {
     };
   },
 
+  async firePost(
+    postId: string,
+    userId: string
+  ): Promise<{ isFired: true; alreadyFired: boolean; engagementCredits: number }> {
+    const postObjectId = getPostId(postId);
+    const userObjectId = getUserId(userId);
+    const session = await mongoose.startSession();
+
+    try {
+      let engagementCredits: number | undefined;
+      await session.withTransaction(async () => {
+        const post = await Post.findById(postObjectId)
+          .select("author status")
+          .session(session);
+        if (!post) throw new AppError(404, "Post not found");
+        if (post.author.toString() === userObjectId.toString()) {
+          throw new AppError(403, "You cannot Fire your own post");
+        }
+        if (post.status !== "active") {
+          throw new AppError(409, "This post is still being processed and cannot receive Fire");
+        }
+
+        await EngagementCredit.create(
+          [{ userId: userObjectId, postId: postObjectId, type: "fire", value: 1 }],
+          { session }
+        );
+        const update = await Post.updateOne(
+          { _id: postObjectId, status: "active" },
+          { $inc: { engagementCredits: 1 } },
+          { session }
+        );
+        if (update.matchedCount !== 1) {
+          throw new AppError(409, "This post is no longer available to Fire");
+        }
+
+        const updatedPost = await Post.findById(postObjectId)
+          .select("engagementCredits")
+          .session(session);
+        if (!updatedPost) throw new AppError(404, "Post not found");
+        engagementCredits = updatedPost.engagementCredits || 0;
+      });
+
+      if (engagementCredits === undefined) {
+        throw new AppError(500, "Fire could not be completed");
+      }
+      return {
+        isFired: true,
+        alreadyFired: false,
+        engagementCredits,
+      };
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === 11000
+      ) {
+        const post = await Post.findById(postObjectId).select("author engagementCredits");
+        if (!post) throw new AppError(404, "Post not found");
+        if (post.author.toString() === userObjectId.toString()) {
+          throw new AppError(403, "You cannot Fire your own post");
+        }
+        const creditExists = await EngagementCredit.exists({
+          userId: userObjectId,
+          postId: postObjectId,
+          type: "fire",
+        });
+        if (creditExists) {
+          return {
+            isFired: true,
+            alreadyFired: true,
+            engagementCredits: post.engagementCredits || 0,
+          };
+        }
+      }
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  },
+
   async deletePost(postId: string, authorId: string): Promise<void> {
     const post = await Post.findById(getPostId(postId)).select("author status");
     if (!post) throw new AppError(404, "Post not found");
@@ -746,24 +852,9 @@ export const postService = {
         },
       },
       {
-        $lookup: {
-          from: PostLike.collection.name,
-          localField: "_id",
-          foreignField: "post",
-          as: "likes",
-        },
-      },
-      {
         $group: {
           _id: null,
-          heat: {
-            $sum: {
-              $add: [
-                { $ifNull: ["$engagementCredits", 0] },
-                { $size: "$likes" },
-              ],
-            },
-          },
+          heat: { $sum: { $ifNull: ["$engagementCredits", 0] } },
         },
       },
     ]);

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Minimize, Maximize, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { getApiErrorMessage } from "../../auth/auth.api";
 import { getVideoPosterUrl } from "../postMedia";
+import { postsApi } from "../posts.api";
 
 interface Props {
   src: string;
@@ -18,6 +20,10 @@ interface Props {
   trimFailed?: boolean;
   /** When false, the post was saved without audio: force muted and disable unmute. */
   soundEnabled?: boolean;
+  postId?: string;
+  trackWatch?: boolean;
+  onCreditsUpdated?: (engagementCredits: number) => void;
+  onWatchMilestonesUpdated?: (awardedCredits: Array<"watch15" | "watch30">) => void;
 }
 
 function getSourceType(src: string, sourceType?: string): string | undefined {
@@ -48,6 +54,10 @@ export function VideoPlayer({
   trimSource = false,
   trimFailed = false,
   soundEnabled = true,
+  postId,
+  trackWatch = false,
+  onCreditsUpdated,
+  onWatchMilestonesUpdated,
 }: Props) {
   const playerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -57,6 +67,16 @@ export function VideoPlayer({
   const [hasError, setHasError] = useState(false);
   const [startedSrc, setStartedSrc] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isActuallyPlaying, setIsActuallyPlaying] = useState(false);
+  const [isAtLeastHalfVisible, setIsAtLeastHalfVisible] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(
+    typeof document !== "undefined" && document.visibilityState === "visible"
+  );
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [watchSignalError, setWatchSignalError] = useState<string | null>(null);
+  const watchRequestQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const onCreditsUpdatedRef = useRef(onCreditsUpdated);
+  const onWatchMilestonesUpdatedRef = useRef(onWatchMilestonesUpdated);
   const soundDisabled = soundEnabled === false;
   const [isMuted, setIsMuted] = useState(soundDisabled);
   const [playbackTime, setPlaybackTime] = useState(0);
@@ -103,20 +123,19 @@ export function VideoPlayer({
   // scrolling down the Home feed). Playback is not auto-resumed when it
   // scrolls back — the user presses play again.
   useEffect(() => {
-    const root = playerRef.current;
     const video = videoRef.current;
-    if (!root || !video || typeof IntersectionObserver === "undefined") {
+    if (!video || typeof IntersectionObserver === "undefined") {
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => !entry.isIntersecting) && !video.paused) {
-          video.pause();
-        }
-      },
-      { threshold: 0 }
-    );
-    observer.observe(root);
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        setIsAtLeastHalfVisible(
+          entry.isIntersecting && entry.intersectionRatio >= 0.5
+        );
+        if (!entry.isIntersecting && !video.paused) video.pause();
+      });
+    }, { threshold: [0, 0.5] });
+    observer.observe(video);
     return () => {
       observer.disconnect();
       playingVideoElements.delete(video);
@@ -135,6 +154,65 @@ export function VideoPlayer({
     }
   }, [soundDisabled, src]);
   const effectiveMuted = soundDisabled || isMuted;
+
+  useEffect(() => {
+    onCreditsUpdatedRef.current = onCreditsUpdated;
+  }, [onCreditsUpdated]);
+
+  useEffect(() => {
+    onWatchMilestonesUpdatedRef.current = onWatchMilestonesUpdated;
+  }, [onWatchMilestonesUpdated]);
+
+  const sendWatchSignal = useCallback((signal: "watching" | "stopped") => {
+    if (!trackWatch || !postId) return;
+    const video = videoRef.current;
+    const currentTime = video?.currentTime ?? 0;
+    const currentRate = video?.playbackRate ?? playbackRate;
+    watchRequestQueueRef.current = watchRequestQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        const result = await postsApi.signalVideoWatch(
+          postId,
+          signal,
+          Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0,
+          Number.isFinite(currentRate) ? currentRate : 1
+        );
+        setWatchSignalError(null);
+        onCreditsUpdatedRef.current?.(result.engagementCredits);
+        onWatchMilestonesUpdatedRef.current?.(result.awardedCredits);
+      })
+      .catch((error) => setWatchSignalError(getApiErrorMessage(error)));
+  }, [playbackRate, postId, trackWatch]);
+
+  const isWatchQualified =
+    trackWatch &&
+    Boolean(postId) &&
+    isActuallyPlaying &&
+    isAtLeastHalfVisible &&
+    isTabVisible &&
+    playbackRate === 1;
+
+  useEffect(() => {
+    if (!isWatchQualified) return;
+    sendWatchSignal("watching");
+    const heartbeat = window.setInterval(
+      () => sendWatchSignal("watching"),
+      5_000
+    );
+    return () => {
+      window.clearInterval(heartbeat);
+      sendWatchSignal("stopped");
+    };
+  }, [isWatchQualified, postId, sendWatchSignal, src]);
+
+  useEffect(() => {
+    const updateVisibility = () => {
+      setIsTabVisible(document.visibilityState === "visible");
+    };
+    document.addEventListener("visibilitychange", updateVisibility);
+    updateVisibility();
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, []);
 
   useEffect(() => {
     const syncFullscreen = () => {
@@ -203,7 +281,9 @@ export function VideoPlayer({
 
   const handleSeeking = () => {
     const video = videoRef.current;
-    if (!video || !useTrimControls) return;
+    if (!video) return;
+    setIsActuallyPlaying(false);
+    if (!useTrimControls) return;
     const bounded = clampToClip(video.currentTime);
     if (Math.abs(video.currentTime - bounded) > 0.02) video.currentTime = bounded;
   };
@@ -251,10 +331,24 @@ export function VideoPlayer({
           }
           setIsPlaying(true);
         }}
-        onPlaying={() => setStartedSrc(src)}
+        onPlaying={() => {
+          setStartedSrc(src);
+          setIsActuallyPlaying(true);
+          setPlaybackRate(videoRef.current?.playbackRate ?? 1);
+        }}
         onPause={() => {
           if (videoRef.current) playingVideoElements.delete(videoRef.current);
           setIsPlaying(false);
+          setIsActuallyPlaying(false);
+        }}
+        onWaiting={() => setIsActuallyPlaying(false)}
+        onEnded={() => setIsActuallyPlaying(false)}
+        onRateChange={() => setPlaybackRate(videoRef.current?.playbackRate ?? 1)}
+        onSeeked={() => {
+          const video = videoRef.current;
+          if (video && !video.paused && video.readyState >= 3) {
+            setIsActuallyPlaying(true);
+          }
         }}
         onSeeking={handleSeeking}
         onTimeUpdate={handleTimeUpdate}
@@ -353,6 +447,11 @@ export function VideoPlayer({
       {hasError && (
         <div className="video-player-status video-player-error" role="alert">
           This video could not be played. The source format or network response is unsupported.
+        </div>
+      )}
+      {trackWatch && watchSignalError && (
+        <div className="video-watch-status" role="status">
+          Watch credit tracking is temporarily unavailable. {watchSignalError}
         </div>
       )}
     </div>

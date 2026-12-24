@@ -21,6 +21,8 @@ import {
   explorePostsQuerySchema,
   updatePostSchema,
 } from "../validators/post.validation";
+import { videoWatchSignalSchema } from "../validators/videoWatch.validation";
+import { videoWatchService } from "../services/videoWatch.service";
 
 const cloudinaryPurpose = {
   image: "post-image",
@@ -333,6 +335,33 @@ export const unlikePost: RequestHandler = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: "Heat removed from post",
+    data,
+  });
+});
+
+export const firePost: RequestHandler = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const data = await postService.firePost(req.params.postId, req.auth.userId);
+  res.status(data.alreadyFired ? 200 : 201).json({
+    success: true,
+    message: data.alreadyFired ? "Post was already fired" : "Fire added to post",
+    data,
+  });
+});
+
+export const signalVideoWatch: RequestHandler = asyncHandler(async (req, res) => {
+  if (!req.auth) throw new AppError(401, "Authentication required");
+  const parsed = videoWatchSignalSchema.safeParse(req.body);
+  if (!parsed.success) throw parsed.error;
+
+  const data = await videoWatchService.signal(
+    req.params.postId,
+    req.auth.userId,
+    parsed.data
+  );
+  res.status(200).json({
+    success: true,
+    message: "Video watch signal recorded",
     data,
   });
 });

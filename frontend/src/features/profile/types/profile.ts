@@ -21,6 +21,7 @@ export interface PublicUserProfile {
   followersCount: number;
   followingCount: number;
   heat: number;
+  firesGiven: number;
   isOwnProfile: boolean;
   isFollowing: boolean;
 }

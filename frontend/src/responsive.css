@@ -498,8 +498,27 @@ video {
     object-position: center;
   }
 
-  .post-heat-action {
+  .post-fire-action {
     padding-inline: 14px;
+  }
+
+  .post-static-actions {
+    padding-inline: 0;
+  }
+
+  .post-engagement-footer {
+    padding-inline: 14px;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .post-static-actions { gap: 5px; }
+
+  .post-credit-panel {
+    width: 170px;
+    max-width: 100%;
+    flex: 0 1 170px;
   }
 
   .profile-page {
@@ -834,11 +853,11 @@ video {
     box-shadow: none;
   }
 
-  .profile-post-mobile-info .post-heat-action {
+  .profile-post-mobile-info .post-fire-action {
     padding: 0;
   }
 
-  .profile-post-mobile-info .post-heat-button {
+  .profile-post-mobile-info .post-fire-button {
     padding: 7px 11px;
     font-size: 11px;
   }

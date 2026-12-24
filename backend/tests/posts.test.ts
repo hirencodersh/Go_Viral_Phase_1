@@ -14,6 +14,7 @@ import { enqueueMediaProcessing } from "../src/services/mediaQueue";
 import { Profile } from "../src/models/Profile";
 import { Post } from "../src/models/Post";
 import { profileService } from "../src/services/profile.service";
+import { videoWatchService } from "../src/services/videoWatch.service";
 
 jest.mock("../src/services/post.service", () => ({
   postService: {
@@ -24,6 +25,7 @@ jest.mock("../src/services/post.service", () => ({
     getExploreFeed: jest.fn(),
     searchPosts: jest.fn(),
     setPostLike: jest.fn(),
+    firePost: jest.fn(),
   },
 }));
 
@@ -31,6 +33,10 @@ jest.mock("../src/services/profile.service", () => ({
   profileService: {
     searchUsers: jest.fn(),
   },
+}));
+
+jest.mock("../src/services/videoWatch.service", () => ({
+  videoWatchService: { signal: jest.fn() },
 }));
 
 jest.mock("../src/services/cloudinary.service", () => ({
@@ -62,6 +68,7 @@ jest.mock("../src/models/Post", () => ({
 }));
 
 const service = jest.mocked(postService);
+const watchService = jest.mocked(videoWatchService);
 const searchUsersMock = jest.mocked(profileService.searchUsers);
 const findProfileMock = Profile.findOne as jest.Mock;
 const findPostMock = Post.findOne as jest.Mock;
@@ -90,6 +97,7 @@ const makePost = (
   hashtags: [],
   engagementCredits: 0,
   isLiked: false,
+  isFired: false,
   mediaUrl: input.mediaUrl,
   mediaType: input.mediaType,
   status: "active" as const,
@@ -123,6 +131,8 @@ describe("Posts API", () => {
     service.getExploreFeed.mockReset();
     service.searchPosts.mockReset();
     service.setPostLike.mockReset();
+    service.firePost.mockReset();
+    watchService.signal.mockReset();
     searchUsersMock.mockReset();
     service.createPost.mockImplementation(async (input) => ({
       ...makePost(input),
@@ -281,6 +291,88 @@ describe("Posts API", () => {
       authorId,
       false
     );
+  });
+
+  it("requires login to Fire and returns Fire state for photo and video posts", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const unauthenticated = await request(app).post(`/api/posts/${postId}/fire`);
+    expect(unauthenticated.status).toBe(401);
+
+    for (const mediaType of ["image", "video"] as const) {
+      service.firePost.mockResolvedValueOnce({
+        isFired: true,
+        alreadyFired: false,
+        engagementCredits: mediaType === "image" ? 4 : 8,
+      });
+      const response = await request(app)
+        .post(`/api/posts/${postId}/fire`)
+        .set("Cookie", authorizationCookie());
+
+      expect(response.status).toBe(201);
+      expect(response.body.data).toMatchObject({
+        isFired: true,
+        alreadyFired: false,
+        engagementCredits: mediaType === "image" ? 4 : 8,
+      });
+      expect(service.firePost).toHaveBeenLastCalledWith(postId, authorId);
+    }
+  });
+
+  it("returns an idempotent result for duplicate Fire requests", async () => {
+    service.firePost.mockResolvedValue({
+      isFired: true,
+      alreadyFired: true,
+      engagementCredits: 7,
+    });
+
+    const response = await request(app)
+      .post("/api/posts/607f1f77bcf86cd799439012/fire")
+      .set("Cookie", authorizationCookie());
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({
+      isFired: true,
+      alreadyFired: true,
+      engagementCredits: 7,
+    });
+  });
+
+  it("authenticates video watch signals and rejects client time or credit claims", async () => {
+    const postId = "607f1f77bcf86cd799439012";
+    const unauthenticated = await request(app)
+      .post(`/api/posts/${postId}/watch`)
+      .send({ signal: "watching", playbackTime: 5, playbackRate: 1 });
+    expect(unauthenticated.status).toBe(401);
+
+    watchService.signal.mockResolvedValue({
+      isWatching: true,
+      qualifyingSeconds: 5,
+      awardedCredits: [],
+      engagementCredits: 3,
+    });
+    const valid = await request(app)
+      .post(`/api/posts/${postId}/watch`)
+      .set("Cookie", authorizationCookie())
+      .send({ signal: "watching", playbackTime: 5, playbackRate: 1 });
+    expect(valid.status).toBe(200);
+    expect(watchService.signal).toHaveBeenCalledWith(postId, authorId, {
+      signal: "watching",
+      playbackTime: 5,
+      playbackRate: 1,
+    });
+
+    const forged = await request(app)
+      .post(`/api/posts/${postId}/watch`)
+      .set("Cookie", authorizationCookie())
+      .send({
+        signal: "watching",
+        playbackTime: 10,
+        playbackRate: 1,
+        elapsedSeconds: 30,
+        credits: ["watch15", "watch30"],
+      });
+    expect(forged.status).toBe(400);
+    expect(watchService.signal).toHaveBeenCalledTimes(1);
   });
 
   it("rejects Explore limits outside the supported range", async () => {

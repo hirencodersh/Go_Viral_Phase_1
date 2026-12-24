@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { EngagementCredit } from "../src/models/EngagementCredit";
 import { Post } from "../src/models/Post";
 import { PostLike } from "../src/models/PostLike";
 import { extractHashtags, postService } from "../src/services/post.service";
@@ -23,6 +24,12 @@ jest.mock("../src/models/PostLike", () => ({
   },
 }));
 
+jest.mock("../src/models/EngagementCredit", () => ({
+  EngagementCredit: {
+    find: jest.fn(),
+  },
+}));
+
 const findPosts = jest.mocked(Post.find);
 const findPost = jest.mocked(Post.findOne);
 const findOneAndUpdate = jest.mocked(Post.findOneAndUpdate);
@@ -30,6 +37,7 @@ const findById = jest.mocked(Post.findById);
 const updatePost = jest.mocked(Post.updateOne);
 const aggregateLikes = jest.mocked(PostLike.aggregate);
 const findLikes = jest.mocked(PostLike.find);
+const findCredits = jest.mocked(EngagementCredit.find);
 const authorId = "507f1f77bcf86cd799439011";
 const viewerId = "507f1f77bcf86cd799439014";
 
@@ -78,6 +86,9 @@ describe("postService.getExploreFeed", () => {
     updatePost.mockReset();
     aggregateLikes.mockReset().mockResolvedValue([]);
     findLikes.mockReset().mockReturnValue({
+      select: jest.fn().mockResolvedValue([]),
+    } as never);
+    findCredits.mockReset().mockReturnValue({
       select: jest.fn().mockResolvedValue([]),
     } as never);
     jest.mocked(PostLike.updateOne).mockReset();
@@ -144,7 +155,7 @@ describe("postService.getExploreFeed", () => {
     expect(findPosts).not.toHaveBeenCalled();
   });
 
-  it("includes the viewer's Heat state and like count in feed posts", async () => {
+  it("includes the viewer's legacy state without adding it to credit totals", async () => {
     const postId = "607f1f77bcf86cd799439011";
     mockFindResult([makeRecord(postId, "2026-11-27T06:00:00.000Z")]);
     aggregateLikes.mockResolvedValue([
@@ -157,8 +168,45 @@ describe("postService.getExploreFeed", () => {
     const page = await postService.getExploreFeed(10, undefined, viewerId);
 
     expect(page.posts[0]).toMatchObject({
-      engagementCredits: 3,
+      engagementCredits: 0,
       isLiked: true,
+    });
+  });
+
+  it("includes persistent Fire state in the viewer's post feed", async () => {
+    const postId = "607f1f77bcf86cd799439011";
+    mockFindResult([makeRecord(postId, "2026-11-27T06:00:00.000Z")]);
+    findCredits.mockReturnValue({
+      select: jest.fn().mockResolvedValue([{ postId: new Types.ObjectId(postId) }]),
+    } as never);
+
+    const page = await postService.getExploreFeed(10, undefined, viewerId);
+
+    expect(page.posts[0]).toMatchObject({ isFired: true });
+    expect(findCredits).toHaveBeenCalledWith({
+      postId: { $in: [new Types.ObjectId(postId)] },
+      userId: new Types.ObjectId(viewerId),
+      type: "fire",
+    });
+  });
+
+  it("returns persistent watch milestone state in the viewer's post feed", async () => {
+    const postId = "607f1f77bcf86cd799439011";
+    const postObjectId = new Types.ObjectId(postId);
+    mockFindResult([makeRecord(postId, "2026-11-27T06:00:00.000Z")]);
+    const query = (records: Array<{ postId: Types.ObjectId; type?: string }>) => ({
+      select: jest.fn().mockResolvedValue(records),
+    });
+    findCredits
+      .mockReturnValueOnce(query([{ postId: postObjectId, type: "fire" }]) as never)
+      .mockReturnValueOnce(query([{ postId: postObjectId, type: "watch15" }]) as never);
+
+    const page = await postService.getExploreFeed(10, undefined, viewerId);
+
+    expect(page.posts[0]).toMatchObject({
+      isFired: true,
+      watch15Earned: true,
+      watch30Earned: false,
     });
   });
 

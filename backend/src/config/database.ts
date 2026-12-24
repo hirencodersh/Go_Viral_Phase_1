@@ -4,6 +4,8 @@ import { migrateLegacyProfiles } from "./migrateLegacyProfiles";
 import { Post } from "../models/Post";
 import { Profile } from "../models/Profile";
 import { User } from "../models/User";
+import { EngagementCredit } from "../models/EngagementCredit";
+import { VideoWatchState } from "../models/VideoWatchState";
 
 const connectDB = async (): Promise<void> => {
   const mongoURI = process.env.MONGO_URI?.trim();
@@ -13,7 +15,13 @@ const connectDB = async (): Promise<void> => {
   }
 
   await mongoose.connect(mongoURI, { serverSelectionTimeoutMS: 10000 });
-  await Promise.all([User.init(), Profile.init(), Post.init()]);
+  await Promise.all([
+    User.init(),
+    Profile.init(),
+    Post.init(),
+    EngagementCredit.init(),
+    VideoWatchState.init(),
+  ]);
   // Users created before email verification existed already completed the
   // previous registration flow, so preserve their access during rollout.
   await User.updateMany(

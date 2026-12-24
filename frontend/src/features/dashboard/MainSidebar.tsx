@@ -1,4 +1,4 @@
-import { Compass, Grid2X2, Heart, SquarePlus, UserRound } from "lucide-react";
+import { Bell, Compass, Grid2X2, SquarePlus, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
 
 type ActivePage = "home" | "explore" | "profile";
@@ -51,7 +51,7 @@ export function MainSidebar({
         )}
         {showActivity && (
           <button className="nav-item" type="button" disabled title="Coming soon">
-            <Heart aria-hidden="true" />
+            <Bell aria-hidden="true" />
             <span>Activity</span>
           </button>
         )}

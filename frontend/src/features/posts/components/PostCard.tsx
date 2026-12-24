@@ -10,7 +10,8 @@ import { FollowButton } from "../../profile/components/FollowButton";
 import { PostDetailModal } from "./PostDetailModal";
 import { PostTimestamp } from "./PostTimestamp";
 import { VideoPlayer } from "./VideoPlayer";
-import { PostHeatButton } from "./PostHeatButton";
+import { PostStaticActions } from "./PostStaticActions";
+import { PostCreditSummary } from "./PostCreditSummary";
 import { PostImageCarousel } from "./PostImageCarousel";
 import { PostMediaProcessing } from "./PostMediaProcessing";
 
@@ -111,6 +112,23 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
             <PostMediaProcessing aspectRatio={post.aspectRatio} />
           ) : (
             <VideoPlayer
+              postId={post.id}
+              trackWatch={post.status === "active" && Boolean(user) && !canManagePost}
+              onCreditsUpdated={(engagementCredits) => {
+                if (engagementCredits !== post.engagementCredits) {
+                  onUpdated({ ...post, engagementCredits });
+                }
+              }}
+              onWatchMilestonesUpdated={(awardedCredits) => {
+                const watch15Earned = awardedCredits.includes("watch15");
+                const watch30Earned = awardedCredits.includes("watch30");
+                if (
+                  watch15Earned !== post.watch15Earned ||
+                  watch30Earned !== post.watch30Earned
+                ) {
+                  onUpdated({ ...post, watch15Earned, watch30Earned });
+                }
+              }}
               key={`${post.mediaUrl}:${post.posterUrl ?? ""}:${previewingTrim ? post.videoTrimStart : "processed"}`}
               src={previewingTrim ? post.originalMediaUrl! : post.mediaUrl}
               poster={post.posterUrl}
@@ -128,42 +146,50 @@ export function PostCard({ post, onUpdated, onDeleted }: Props) {
           <PostImageCarousel post={post} onOpen={() => setDetailOpen(true)} />
         )}
       </div>
-
-      <div className="post-card-content">
-        {post.caption ? (
-          <>
-            <p className="post-card-caption">
-              {hasLongCaption && !captionExpanded
-                ? `${post.caption.slice(0, CAPTION_PREVIEW_LENGTH).trimEnd()}…`
-                : post.caption}
-            </p>
-            {hasLongCaption && (
-              <button
-                className="post-caption-toggle"
-                type="button"
-                aria-expanded={captionExpanded}
-                onClick={() => setCaptionExpanded((expanded) => !expanded)}
-              >
-                {captionExpanded ? "Read less" : "Read more"}
-              </button>
-            )}
-          </>
-        ) : null}
-        {post.hashtags?.length > 0 && (
-          <p className="post-card-hashtags">
-            {post.hashtags.map((tag) => `#${tag}`).join(" ")}
-          </p>
-        )}
-        <PostTimestamp createdAt={post.createdAt} />
-        <button
-          className="post-details-trigger"
-          type="button"
-          onClick={() => setDetailOpen(true)}
-        >
-          View post details
-        </button>
+      <div className="post-engagement-footer">
+        <div className="post-engagement-left">
+          <PostStaticActions />
+          {(post.caption || post.hashtags?.length > 0) && (
+            <div className="post-card-content">
+              {post.caption ? (
+                <>
+                  <p className="post-card-caption">
+                    {hasLongCaption && !captionExpanded
+                      ? `${post.caption.slice(0, CAPTION_PREVIEW_LENGTH).trimEnd()}…`
+                      : post.caption}
+                  </p>
+                  {hasLongCaption && (
+                    <button
+                      className="post-caption-toggle"
+                      type="button"
+                      aria-expanded={captionExpanded}
+                      onClick={() => setCaptionExpanded((expanded) => !expanded)}
+                    >
+                      {captionExpanded ? "Read less" : "Read more"}
+                    </button>
+                  )}
+                </>
+              ) : null}
+              {post.hashtags?.length > 0 && (
+                <p className="post-card-hashtags">
+                  {post.hashtags.map((tag) => `#${tag}`).join(" ")}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="post-card-footer-meta">
+            <PostTimestamp createdAt={post.createdAt} />
+            <button
+              className="post-details-trigger"
+              type="button"
+              onClick={() => setDetailOpen(true)}
+            >
+              View post details
+            </button>
+          </div>
+        </div>
+        <PostCreditSummary post={post} />
       </div>
-      <PostHeatButton post={post} onUpdated={onUpdated} />
       {isEditOpen && (
         <EditPostModal
           key={post.id}

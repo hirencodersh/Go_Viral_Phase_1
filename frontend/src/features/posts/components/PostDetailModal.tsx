@@ -4,7 +4,8 @@ import { Pencil, Trash2, X } from "lucide-react";
 import { getApiErrorMessage } from "../../auth/auth.api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import { postsApi, type Post } from "../posts.api";
-import { PostHeatButton } from "./PostHeatButton";
+import { PostStaticActions } from "./PostStaticActions";
+import { PostCreditSummary } from "./PostCreditSummary";
 import { PostImageCarousel } from "./PostImageCarousel";
 import { PostMediaProcessing } from "./PostMediaProcessing";
 import { EditPostModal } from "./EditPostModal";
@@ -116,6 +117,23 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
               <PostMediaProcessing aspectRatio={3 / 4} />
             ) : (
               <VideoPlayer
+                postId={post.id}
+                trackWatch={post.status === "active" && Boolean(user) && !canManagePost}
+                onCreditsUpdated={(engagementCredits) => {
+                  if (engagementCredits !== post.engagementCredits) {
+                    onUpdated({ ...post, engagementCredits });
+                  }
+                }}
+                onWatchMilestonesUpdated={(awardedCredits) => {
+                  const watch15Earned = awardedCredits.includes("watch15");
+                  const watch30Earned = awardedCredits.includes("watch30");
+                  if (
+                    watch15Earned !== post.watch15Earned ||
+                    watch30Earned !== post.watch30Earned
+                  ) {
+                    onUpdated({ ...post, watch15Earned, watch30Earned });
+                  }
+                }}
                 key={`${post.mediaUrl}:${post.posterUrl ?? ""}:${previewingTrim ? post.videoTrimStart : "processed"}`}
                 src={previewingTrim ? post.originalMediaUrl! : post.mediaUrl}
                 poster={post.posterUrl || post.profileGridUrl}
@@ -131,6 +149,10 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
           ) : (
             <PostImageCarousel post={post} />
           )}
+        </div>
+        <div className="post-engagement-footer post-engagement-footer-detail">
+          <PostStaticActions />
+          <PostCreditSummary post={post} />
         </div>
         {post.caption && (
           <>
@@ -156,7 +178,6 @@ export function PostDetailModal({ post, onClose, onUpdated, onDeleted }: Props) 
             {post.hashtags.map((tag) => `#${tag}`).join(" ")}
           </p>
         )}
-        <PostHeatButton post={post} onUpdated={onUpdated} />
       </section>
       {isEditOpen && (
         <EditPostModal key={post.id} post={post} onClose={() => setIsEditOpen(false)} onUpdated={handleEdited} />

@@ -22,9 +22,7 @@ const getSuccessMessage = (method: string, url: string): string | null => {
   if (/^\/users\/[^/]+\/follow$/.test(path)) {
     return method === "POST" ? "You’re following this creator." : "You’ve unfollowed this creator.";
   }
-  if (/^\/posts\/[^/]+\/like$/.test(path)) {
-    return method === "PUT" ? "You gave this post some heat." : "Your reaction was removed.";
-  }
+  if (/^\/posts\/[^/]+\/fire$/.test(path)) return "Fire added to this post.";
   if (path === "/posts" && method === "POST") return "Your post has been uploaded successfully.";
   if (/^\/posts\/[^/]+$/.test(path) && method === "PATCH") return "Your post has been updated.";
   if (/^\/posts\/[^/]+$/.test(path) && method === "DELETE") return "Your post has been deleted.";

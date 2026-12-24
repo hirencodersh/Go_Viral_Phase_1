@@ -34,7 +34,9 @@ export interface Post {
   caption: string;
   hashtags: string[];
   engagementCredits: number;
-  isLiked: boolean;
+  isFired: boolean;
+  watch15Earned?: boolean;
+  watch30Earned?: boolean;
   mediaUrl: string;
   mediaType: "image" | "video";
   mediaItems?: PostMediaItem[];
@@ -185,6 +187,30 @@ export const postsApi = {
     const response = await apiClient.get<
       ApiEnvelope<{ processingStatus: string; processingError: string | null; status: string }>
     >(`/posts/${encodeURIComponent(postId)}/processing`, { signal });
+    return response.data.data;
+  },
+
+  async signalVideoWatch(
+    postId: string,
+    signal: "watching" | "stopped",
+    playbackTime: number,
+    playbackRate: number
+  ): Promise<{
+    isWatching: boolean;
+    qualifyingSeconds: number;
+    awardedCredits: Array<"watch15" | "watch30">;
+    engagementCredits: number;
+  }> {
+    const response = await apiClient.post<ApiEnvelope<{
+      isWatching: boolean;
+      qualifyingSeconds: number;
+      awardedCredits: Array<"watch15" | "watch30">;
+      engagementCredits: number;
+    }>>(`/posts/${encodeURIComponent(postId)}/watch`, {
+      signal,
+      playbackTime,
+      playbackRate,
+    });
     return response.data.data;
   },
 
@@ -375,14 +401,16 @@ export const postsApi = {
     await apiClient.delete(`/posts/${encodeURIComponent(postId)}`);
   },
 
-  async setPostLike(
-    postId: string,
-    isLiked: boolean
-  ): Promise<{ isLiked: boolean; engagementCredits: number }> {
-    const url = `/posts/${encodeURIComponent(postId)}/like`;
-    const response = isLiked
-      ? await apiClient.put<ApiEnvelope<{ isLiked: boolean; engagementCredits: number }>>(url)
-      : await apiClient.delete<ApiEnvelope<{ isLiked: boolean; engagementCredits: number }>>(url);
+  async firePost(postId: string): Promise<{
+    isFired: true;
+    alreadyFired: boolean;
+    engagementCredits: number;
+  }> {
+    const response = await apiClient.post<ApiEnvelope<{
+      isFired: true;
+      alreadyFired: boolean;
+      engagementCredits: number;
+    }>>(`/posts/${encodeURIComponent(postId)}/fire`);
     return response.data.data;
   },
 };
